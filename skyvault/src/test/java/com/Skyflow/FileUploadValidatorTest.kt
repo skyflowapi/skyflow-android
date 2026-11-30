@@ -15,7 +15,7 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * Unit tests for the shared client-side file validator ([FileUploadValidator]). Covers the count,
- * type, empty and size rules, the name-sanitizing helper, and the JS-parity constants.
+ * type, empty and size rules, the name-sanitizing helper, and the exported constants.
  */
 @RunWith(RobolectricTestRunner::class)
 class FileUploadValidatorTest {
@@ -45,7 +45,7 @@ class FileUploadValidatorTest {
         }
     }
 
-    // --- constants (skyflow-js parity) ---
+    // --- constants ---
 
     @Test
     fun singleFileCapIs32MillionBytes() {
@@ -147,7 +147,7 @@ class FileUploadValidatorTest {
         )
     }
 
-    // --- validateFile: allowedFileType by MIME type and wildcard (skyflow-js / iOS parity) ---
+    // --- validateFile: allowedFileType by MIME type and wildcard ---
 
     @Test
     fun exactMimeTypeInAllowedListIsAccepted() {
@@ -234,12 +234,12 @@ class FileUploadValidatorTest {
         )
     }
 
-    // --- validateFile: file name (preserveFileName; skyflow-js / iOS parity) ---
+    // --- validateFile: file name (preserveFileName) ---
 
     @Test
     fun nameWithSpacesIsRejectedWhenPreserveFileNameIsOn() {
         // preserveFileName = true uploads the original name, so a name outside the allowed set is
-        // rejected (matching the iOS SDK / skyflow-js) rather than silently cleaned.
+        // rejected rather than silently cleaned.
         assertRejects {
             FileUploadValidator.validateFile(
                 file("my vacation photo.jpg"), allowedFileType = null, blockEmptyFiles = false,

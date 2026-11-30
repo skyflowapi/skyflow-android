@@ -98,7 +98,7 @@ class FileInputElementTest {
         assertEquals(10_000L, el.effectiveMaxFileSizeBytes())
     }
 
-    // --- state (counts and flags only, matching the iOS file element events) ---
+    // --- state (counts and flags only) ---
 
     @Test
     fun stateReflectsSelection() {

@@ -17,9 +17,9 @@ private val fileTag = CollectContainer::class.qualifiedName
 
 /**
  * Create a file-collection element from a [CollectElementInput] built with a [FileElementType] (the
- * same input/options classes as a text field, as in skyflow-js / iOS). A distinct method name —
- * mirroring iOS's `create(fileInput:)` — because the text `create(...)` already returns a [TextField];
- * returns a mountable [FileInputElement] that the host adds to its layout like any other element.
+ * same input/options classes as a text field). A distinct method name — not an overload of
+ * `create(...)`, because the text `create(...)` already returns a [TextField]; returns a mountable
+ * [FileInputElement] that the host adds to its layout like any other element.
  */
 fun Container<CollectContainer>.createFileElement(
     context: Context,
@@ -43,8 +43,7 @@ fun Container<CollectContainer>.createFileElement(
 /**
  * Upload every file selected across the container's file elements. Single entry point for both
  * [FileElementType.FILE_INPUT] (single) and [FileElementType.MULTI_FILE_INPUT] (multi) elements —
- * each selected file is uploaded directly and the vault assigns/uses the record id. (This unifies
- * skyflow-js's split between `container.uploadFiles()` and `element.uploadMultipleFiles()`.)
+ * each selected file is uploaded directly and the vault assigns/uses the record id.
  *
  * Re-validates all file elements first and fails fast (no network request) if any is invalid. On
  * full success the callback receives `{ "fileUploadResponse": [...] }`; on total failure,
@@ -58,10 +57,9 @@ fun Container<CollectContainer>.uploadFiles(callback: Callback) {
 /**
  * Upload with per-record metadata. For every [FileElementType.MULTI_FILE_INPUT] element, the SDK
  * first inserts one record per selected file (`metaData` as the record fields) into the element's
- * table, then uploads each file attached to its new `skyflow_id` — mirroring skyflow-js's
- * `element.uploadMultipleFiles(metaData)`. [FileElementType.FILE_INPUT] elements ignore `metaData`
- * and upload directly, as in skyflow-js. Pass an empty object or use the no-arg overload to skip the
- * insert step entirely.
+ * table, then uploads each file attached to its new `skyflow_id`. [FileElementType.FILE_INPUT]
+ * elements ignore `metaData` and upload directly. Pass an empty object or use the no-arg overload to
+ * skip the insert step entirely.
  */
 fun Container<CollectContainer>.uploadFiles(
     metaData: JSONObject?,

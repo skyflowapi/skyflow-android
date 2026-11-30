@@ -32,7 +32,7 @@ internal data class FileSelection(val element: FileInputElement, val files: List
 
 /**
  * Uploads every selected file to `POST {vaultURL}/v2/vaults/{vaultID}/files/upload` (one multipart
- * request per file) and aggregates the per-file outcomes. Ported from skyflow-js's upload paths.
+ * request per file) and aggregates the per-file outcomes.
  *
  * Two flows, chosen per element:
  *  - **Direct** (all [FileElementType.FILE_INPUT], and [FileElementType.MULTI_FILE_INPUT] when no
@@ -44,7 +44,7 @@ internal data class FileSelection(val element: FileInputElement, val files: List
  * File bytes are streamed from the `content://` Uri (see [FileUploadRequestBody]) — nothing is
  * buffered or copied to disk.
  *
- * Resolution (matches skyflow-js): all succeed → [Callback.onSuccess] `{ fileUploadResponse }`;
+ * Resolution: all succeed → [Callback.onSuccess] `{ fileUploadResponse }`;
  * total failure → [Callback.onFailure] `{ errorResponse }`; partial failure → `onFailure`
  * `{ fileUploadResponse, errorResponse }`.
  */
@@ -70,8 +70,8 @@ internal class FileUploadAPICallback(
         Thread(r, "skyflow-file-upload").apply { isDaemon = true }
     }
 
-    // Per-file result slots, indexed by input order so the response preserves it (matches
-    // skyflow-js's Promise.allSettled, which keeps order). slotIsError[i] tags slot i as a failure.
+    // Per-file result slots, indexed by input order so the response preserves it. slotIsError[i]
+    // tags slot i as a failure.
     private val lock = Any()
     private lateinit var slots: Array<JSONObject?>
     private lateinit var slotIsError: BooleanArray
@@ -169,8 +169,8 @@ internal class FileUploadAPICallback(
                         return
                     }
                     if (!response.isSuccessful) {
-                        // Surface the vault's real insert error (matches skyflow-js), instead of the
-                        // generic "did not return enough record ids" — e.g. an invalid-column 400.
+                        // Surface the vault's real insert error, instead of the generic "did not
+                        // return enough record ids" — e.g. an invalid-column 400.
                         val message = try {
                             val error = JSONObject(bodyStr).getJSONObject("error")
                             error.optString("description", error.optString("message", bodyStr))
@@ -182,8 +182,7 @@ internal class FileUploadAPICallback(
                     }
                     val ids = try { parseSkyflowIds(bodyStr) } catch (e: Exception) { emptyList() }
                     if (ids.size < files.size) {
-                        // Insert succeeded but returned too few record ids (matches skyflow-js's
-                        // "No skyflow IDs returned from insert data").
+                        // Insert succeeded but returned too few record ids.
                         failFiles(files, startIndex, 500, "Insert for file upload did not return enough record ids.")
                         return
                     }
@@ -286,7 +285,7 @@ internal class FileUploadAPICallback(
         val url = "$vaultBase/v2/vaults/${apiClient.vaultId}/files/upload"
 
         // preserveFileName = false → send a generated name so any PII in the file name never reaches
-        // the vault (matches skyflow-js generateUploadFileName).
+        // the vault.
         val sentName =
             if (element.collectOptions.preserveFileName) FileUploadValidator.sanitizeFileName(file.name)
             else "${UUID.randomUUID()}" + if (file.extension.isNotEmpty()) ".${file.extension}" else ""
@@ -308,9 +307,8 @@ internal class FileUploadAPICallback(
             .addFormDataPart("file", sentName, fileBody)
 
         // Single file may attach to an existing record via the element's skyflowID. Multi-file does
-        // not use an element-level skyflowID (matches skyflow-js, which only reads skyflowID for the
-        // single FILE_INPUT): each file creates a new record, or uses its inserted record id in the
-        // metadata path (skyflowIdOverride).
+        // not use an element-level skyflowID (only the single FILE_INPUT reads it): each file creates
+        // a new record, or uses its inserted record id in the metadata path (skyflowIdOverride).
         val skyflowId = skyflowIdOverride ?: if (element.isMultiple) null else element.skyflowID
         if (!skyflowId.isNullOrEmpty()) bodyBuilder.addFormDataPart("skyflowID", skyflowId)
         if (element.collectOptions.returnFileMetadata) bodyBuilder.addFormDataPart("returnFileMetadata", "true")
@@ -335,7 +333,7 @@ internal class FileUploadAPICallback(
                 if (response.isSuccessful) {
                     val bodyStr = response.body?.string() ?: ""
                     val parsed = try { JSONObject(bodyStr) } catch (e: Exception) { JSONObject() }
-                    // Normalize to snake_case skyflow_id (skyflow-js constructUploadResponse).
+                    // Normalize to snake_case skyflow_id.
                     val entry = JSONObject()
                     val skyflowId = parsed.optString("skyflow_id", parsed.optString("skyflowID", ""))
                     if (skyflowId.isNotEmpty()) entry.put("skyflow_id", skyflowId)
@@ -390,8 +388,7 @@ internal class FileUploadAPICallback(
         val successes = JSONArray()
         val errors = JSONArray()
         synchronized(lock) {
-            // Walk slots in input order so both lists keep the order files were given (matches
-            // skyflow-js's Promise.allSettled).
+            // Walk slots in input order so both lists keep the order files were given.
             for (i in slots.indices) {
                 val entry = slots[i] ?: continue
                 if (slotIsError[i]) errors.put(entry) else successes.put(entry)

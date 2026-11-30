@@ -205,7 +205,7 @@ internal class FilePicker(
         if (allowed.isNullOrEmpty()) return arrayOf("*/*")
         val map = MimeTypeMap.getSingleton()
         // allowedFileType may be extensions (".pdf"), MIME types ("application/pdf") or MIME
-        // wildcards ("image/*") — the same contract as skyflow-js / iOS. MIME entries and wildcards
+        // wildcards ("image/*"). MIME entries and wildcards
         // are valid EXTRA_MIME_TYPES values and pass straight through; extensions are mapped to MIME.
         val mimes = allowed.mapNotNull { raw ->
             val entry = raw.trim().lowercase()

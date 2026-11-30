@@ -18,8 +18,8 @@ import java.io.IOException
 
 /**
  * Demonstrates the skyvault file-upload element. File elements use the same [CollectElementInput] and
- * [CollectElementOptions] as text fields (matching skyflow-js / iOS); `type` is [FileElementType] and
- * the element is created with [createFileElement]. There is one native default layout — a trigger
+ * [CollectElementOptions] as text fields; `type` is [FileElementType] and the element is created with
+ * [createFileElement]. There is one native default layout — a trigger
  * button that opens the picker, the selected files listed below with a per-file remove (✕), and an
  * error line; `inputStyles` / `labelStyles` / `errorTextStyles` style it. Apps that want their own
  * trigger call [FileInputElement.openPicker] from any control.
@@ -100,7 +100,7 @@ class FileUploadActivity : AppCompatActivity() {
             CollectElementOptions(
                 required = false,
                 // allowedFileType accepts extensions (".pdf"), exact MIME types ("application/pdf")
-                // and MIME wildcards ("image/*"), matched case-insensitively — same as skyflow-js / iOS.
+                // and MIME wildcards ("image/*"), matched case-insensitively.
                 allowedFileType = arrayOf("image/*", "application/pdf"),
                 sources = arrayOf(FileSource.FILES, FileSource.PHOTOS)
             )

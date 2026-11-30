@@ -17,27 +17,25 @@ internal object FileUploadValidator {
 
     /**
      * Server-fixed cap for a single [Skyflow.FileElementType.FILE_INPUT], and the default per-file
-     * cap for a multi-file element. 32 MB decimal, matching skyflow-js (`maxFileSize` default
-     * `32_000_000`).
+     * cap for a multi-file element. 32 MB decimal (32_000_000 bytes).
      */
     const val SINGLE_FILE_MAX_BYTES: Long = 32_000_000L
 
     /** Default max files for a multi-file element when [maxFileCount] is not set. */
     const val DEFAULT_MAX_FILE_COUNT: Int = 4
 
-    // Dangerous/unsupported types, blocked regardless of allowedFileType. Keeps parity with JS and
-    // adds .apk for Android.
+    // Dangerous/unsupported types, blocked regardless of allowedFileType (.apk is Android-specific).
     private val BLOCKED_EXTENSIONS = setOf("zip", "exe", "rar", "deb", "apk")
 
-    // File-name character rule (JS set): alphanumerics and ! - _ . * ( ). Any other character is
-    // replaced with '_' by [sanitizeFileName] — we clean names, never reject a file for its name.
+    // File-name character rule: alphanumerics and ! - _ . * ( ). [isValidFileName] rejects a name
+    // with any other character on the preserveFileName path; [sanitizeFileName] replaces them with '_'.
     private val UNSAFE_NAME_CHARS = Regex("[^A-Za-z0-9!\\-_.*()]")
 
     /**
      * Clean a file name for upload: trim it and replace every character outside the allowed set with
      * `_`, keeping the dot(s) and extension; a blank name falls back to `file`. Applied on the
      * `preserveFileName = true` upload path as a final trim/safeguard — invalid names are already
-     * rejected up front by [isValidFileName] (parity with skyflow-js / the iOS SDK).
+     * rejected up front by [isValidFileName].
      */
     fun sanitizeFileName(name: String): String {
         val trimmed = name.trim()
@@ -47,8 +45,7 @@ internal object FileUploadValidator {
 
     /**
      * Whether [name] is a valid upload name when `preserveFileName` is on: non-empty after trimming
-     * and containing only alphanumerics and ! - _ . * ( ). Mirrors skyflow-js ALLOWED_NAME_FOR_FILE
-     * and the iOS SDK's file-name rule.
+     * and containing only alphanumerics and ! - _ . * ( ).
      */
     fun isValidFileName(name: String): Boolean {
         val trimmed = name.trim()
@@ -88,8 +85,8 @@ internal object FileUploadValidator {
     /**
      * Validate a single picked file: type, emptiness, size, and — when [preserveFileName] is on —
      * the file name. With `preserveFileName = true` the original name is uploaded, so a name with
-     * characters outside the allowed set (alphanumerics and ! - _ . * ( )) is rejected, matching
-     * skyflow-js and the iOS SDK. With `preserveFileName = false` a generated name is uploaded, so
+     * characters outside the allowed set (alphanumerics and ! - _ . * ( )) is rejected. With
+     * `preserveFileName = false` a generated name is uploaded, so
      * the name is not checked.
      *
      * @param maxFileSizeBytes  effective per-file cap in bytes.
@@ -131,7 +128,7 @@ internal object FileUploadValidator {
         }
 
         // With preserveFileName the original name is uploaded, so it must match the allowed-name set
-        // (reject rather than silently clean) — parity with skyflow-js and the iOS SDK.
+        // (reject rather than silently clean).
         if (preserveFileName && !isValidFileName(file.name)) {
             throw SkyflowInternalError(
                 SkyflowErrorCode.INVALID_FILE_NAME, tag, logLevel, arrayOf(file.name)
@@ -142,7 +139,7 @@ internal object FileUploadValidator {
     /**
      * Whether [file] matches any entry in [allowedFileType]. Each entry is a file extension
      * (`".pdf"` or `"pdf"`), an exact MIME type (`"application/pdf"`) or a MIME wildcard
-     * (an `image/` prefix ending in `*`) — the same cross-SDK contract, not extension-only.
+     * (an `image/` prefix ending in `*`), not extension-only.
      * Extension entries are matched against the file's extension; MIME and wildcard entries against
      * its resolved content type ([SelectedFile.mimeType], which the picker fills from the extension
      * when the provider omits it). A null/unresolved MIME simply can't satisfy a MIME/wildcard entry.

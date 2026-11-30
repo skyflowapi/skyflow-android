@@ -68,7 +68,7 @@ class FileInputElement internal constructor(
 
     private var picker: FilePicker? = null
 
-    // Event listeners (parity with TextField.on and the skyflow-js file element).
+    // Event listeners (parity with TextField.on).
     private var userOnChangeListener: ((JSONObject) -> Unit)? = null
     private var userOnReadyListener: ((JSONObject) -> Unit)? = null
     private var userOnFocusListener: ((JSONObject) -> Unit)? = null
@@ -415,7 +415,7 @@ class FileInputElement internal constructor(
     }
 
     override fun getState(): JSONObject {
-        // No bytes / Uri / file name — counts and flags only, matching the iOS file element events.
+        // No bytes / Uri / file name — counts and flags only.
         return JSONObject()
             .put("elementType", if (::fileInput.isInitialized) fileType.name else "")
             .put("isEmpty", selectedFiles.isEmpty())
@@ -444,11 +444,10 @@ class FileInputElement internal constructor(
         emitChange()
     }
 
-    // --- Event listeners (parity with TextField.on and the skyflow-js file element) ---
+    // --- Event listeners (parity with TextField.on) ---
 
     /**
-     * Register a handler for an element event, mirroring [TextField.on] and the skyflow-js file
-     * element's `on(...)`:
+     * Register a handler for an element event, mirroring [TextField.on]:
      *  - [EventName.CHANGE] — fired whenever the selection changes (pick / replace / remove / clear).
      *  - [EventName.READY]  — fired once, when the element is mounted (attached to the window). If the
      *    element is already mounted when the handler is registered, it fires immediately.

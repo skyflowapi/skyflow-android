@@ -2254,7 +2254,7 @@ val container = skyflowClient.container(Skyflow.ContainerType.COLLECT)
 
 ### Step 2: Create a file Element
 
-Build a `Skyflow.CollectElementInput` with a `Skyflow.FileElementType` — the **same** input and options classes as a text field (matching skyflow-js / iOS) — and create the element with `createFileElement`. It returns a mountable `Skyflow.FileInputElement`:
+Build a `Skyflow.CollectElementInput` with a `Skyflow.FileElementType` — the **same** input and options classes as a text field — and create the element with `createFileElement`. It returns a mountable `Skyflow.FileInputElement`:
 
 ```kotlin
 Skyflow.CollectElementInput(
@@ -2313,9 +2313,9 @@ Skyflow.CollectElementOptions(
 )
 ```
 
-With `preserveFileName = true` (the default) the original name is uploaded, so it must contain only `A-Za-z0-9 ! - _ . * ( )` — a name with any other character (for example a space, as in `my photo.jpg`) is **rejected** up front, matching skyflow-js and the iOS SDK. With `preserveFileName = false` a generated UUID name is sent instead, so the original name isn't checked.
+With `preserveFileName = true` (the default) the original name is uploaded, so it must contain only `A-Za-z0-9 ! - _ . * ( )` — a name with any other character (for example a space, as in `my photo.jpg`) is **rejected** up front. With `preserveFileName = false` a generated UUID name is sent instead, so the original name isn't checked.
 
-`allowedFileType` accepts file extensions (`".pdf"`), exact MIME types (`"application/pdf"`) and MIME wildcards (`"image/*"`), matched case-insensitively — the same contract as skyflow-js and the iOS SDK. Extension entries match the file's extension; MIME and wildcard entries match its resolved content type.
+`allowedFileType` accepts file extensions (`".pdf"`), exact MIME types (`"application/pdf"`) and MIME wildcards (`"image/*"`), matched case-insensitively. Extension entries match the file's extension; MIME and wildcard entries match its resolved content type.
 
 With `stripImageMetadata = true`, JPEGs (matched by extension **or** `image/jpeg` MIME type) have their GPS, destination-coordinate, timestamp and camera make/model EXIF removed before upload. This is **fail-closed**: if a JPEG is selected but its metadata can't be removed, that file fails rather than uploading with its location intact. Non-JPEG files are unaffected and upload normally.
 
@@ -2491,7 +2491,7 @@ Supported events: `CHANGE`, `READY`, `FOCUS`, `BLUR`. `FOCUS`/`BLUR` fire from t
 
 ### A note on isolation
 
-The security boundary is the API, not an isolated process. The element holds the picked `content://` Uri(s) internally and exposes no public getter for the bytes, Uri or file name, and events/state never carry file contents — the same model as a text field. But because the SDK runs inside your app's process, native Android (like iOS and unlike a browser's cross-origin iframe) has no way to hide the picked file's bytes from app code that deliberately reads them. The system picker grants access only to the file the user chose, so no storage permission is required; this is encapsulation, not an OS sandbox.
+The security boundary is the API, not an isolated process. The element holds the picked `content://` Uri(s) internally and exposes no public getter for the bytes, Uri or file name, and events/state never carry file contents — the same model as a text field. But because the SDK runs inside your app's process, native Android (unlike a browser's cross-origin iframe) has no way to hide the picked file's bytes from app code that deliberately reads them. The system picker grants access only to the file the user chose, so no storage permission is required; this is encapsulation, not an OS sandbox.
 
 ---
 # Securely revealing data client-side

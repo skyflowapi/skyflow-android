@@ -3,12 +3,12 @@ package Skyflow
 /**
  * Options for a collect element. The text/card options are unchanged; the file options below are used
  * only by `container.createFileElement(...)` (a [CollectElementInput] built with a [FileElementType])
- * and ignored by text elements — the same single options class text and file fields share in
- * skyflow-js / iOS. skyvault's own copy, so none of this reaches flowvault.
+ * and ignored by text elements — one options class shared by text and file fields. skyvault's own
+ * copy, so none of this reaches flowvault.
  *
  * @param allowedFileType     the types the picker accepts and the SDK validates: file extensions
  *                            (`".pdf"`), exact MIME types (`"application/pdf"`) or MIME wildcards (an
- *                            `image/` prefix ending in `*`) — the same contract as skyflow-js / iOS.
+ *                            `image/` prefix ending in `*`).
  *                            `null`/empty = any (minus the blocked list).
  * @param blockEmptyFiles     reject a selected file whose size is 0 bytes.
  * @param preserveFileName    `true` (default) keeps the original name, which must contain only
