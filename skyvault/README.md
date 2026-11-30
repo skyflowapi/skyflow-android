@@ -2302,9 +2302,9 @@ Pass options with `Skyflow.CollectElementOptions` (the same options class as a t
 ```kotlin
 Skyflow.CollectElementOptions(
     required: Boolean,                 // fail validation / upload if no file is selected (default false)
-    allowedFileType: Array<String>,    // extensions the picker accepts and the SDK validates, e.g. arrayOf(".pdf", ".png"); null = any (minus blocked types)
+    allowedFileType: Array<String>,    // types the picker accepts and the SDK validates: file extensions (".pdf"), exact MIME types ("application/pdf") or MIME wildcards ("image/*"); null = any (minus blocked types)
     blockEmptyFiles: Boolean,          // reject a 0-byte file (default false)
-    preserveFileName: Boolean,         // true (default) keeps the original name; false sends a generated UUID name (keeps PII in the name out of the vault)
+    preserveFileName: Boolean,         // true (default) keeps the original name (rejected if it has characters outside A-Za-z0-9 ! - _ . * ( )); false sends a generated UUID name (keeps PII in the name out of the vault)
     returnFileMetadata: Boolean,       // ask the server to return fileName / fileSize / fileType on success (default false)
     maxFileSize: Long,                 // per-file byte cap — MULTI_FILE_INPUT only (single is fixed at 32 MB)
     maxFileCount: Int,                 // max files for one MULTI_FILE_INPUT upload (default 4)
@@ -2313,7 +2313,9 @@ Skyflow.CollectElementOptions(
 )
 ```
 
-File names are **cleaned, never rejected**: characters outside `A-Za-z0-9 ! - _ . * ( )` are replaced with `_` (so `my photo.jpg` → `my_photo.jpg`), keeping the extension. With `preserveFileName = false` a generated UUID name is sent instead.
+With `preserveFileName = true` (the default) the original name is uploaded, so it must contain only `A-Za-z0-9 ! - _ . * ( )` — a name with any other character (for example a space, as in `my photo.jpg`) is **rejected** up front, matching skyflow-js and the iOS SDK. With `preserveFileName = false` a generated UUID name is sent instead, so the original name isn't checked.
+
+`allowedFileType` accepts file extensions (`".pdf"`), exact MIME types (`"application/pdf"`) and MIME wildcards (`"image/*"`), matched case-insensitively — the same contract as skyflow-js and the iOS SDK. Extension entries match the file's extension; MIME and wildcard entries match its resolved content type.
 
 With `stripImageMetadata = true`, JPEGs (matched by extension **or** `image/jpeg` MIME type) have their GPS, destination-coordinate, timestamp and camera make/model EXIF removed before upload. This is **fail-closed**: if a JPEG is selected but its metadata can't be removed, that file fails rather than uploading with its location intact. Non-JPEG files are unaffected and upload normally.
 

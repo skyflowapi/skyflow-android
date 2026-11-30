@@ -34,14 +34,25 @@ internal object FileUploadValidator {
     private val UNSAFE_NAME_CHARS = Regex("[^A-Za-z0-9!\\-_.*()]")
 
     /**
-     * Clean a file name for upload: replace every character outside the allowed set with `_`, keeping
-     * the dot(s) and extension. Never rejects a file for its name alone (the agreed cross-SDK fix for
-     * names like `my photo.jpg`); a blank name falls back to `file`.
+     * Clean a file name for upload: trim it and replace every character outside the allowed set with
+     * `_`, keeping the dot(s) and extension; a blank name falls back to `file`. Applied on the
+     * `preserveFileName = true` upload path as a final trim/safeguard — invalid names are already
+     * rejected up front by [isValidFileName] (parity with skyflow-js / the iOS SDK).
      */
     fun sanitizeFileName(name: String): String {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return "file"
         return trimmed.replace(UNSAFE_NAME_CHARS, "_")
+    }
+
+    /**
+     * Whether [name] is a valid upload name when `preserveFileName` is on: non-empty after trimming
+     * and containing only alphanumerics and ! - _ . * ( ). Mirrors skyflow-js ALLOWED_NAME_FOR_FILE
+     * and the iOS SDK's file-name rule.
+     */
+    fun isValidFileName(name: String): Boolean {
+        val trimmed = name.trim()
+        return trimmed.isNotEmpty() && !UNSAFE_NAME_CHARS.containsMatchIn(trimmed)
     }
 
     /**
@@ -75,11 +86,14 @@ internal object FileUploadValidator {
     }
 
     /**
-     * Validate a single picked file (type, emptiness, size). The file **name** is not validated —
-     * it is cleaned at upload time by [sanitizeFileName] (or replaced by a UUID when
-     * `preserveFileName = false`), so an ordinary name like `my photo.jpg` is never rejected.
+     * Validate a single picked file: type, emptiness, size, and — when [preserveFileName] is on —
+     * the file name. With `preserveFileName = true` the original name is uploaded, so a name with
+     * characters outside the allowed set (alphanumerics and ! - _ . * ( )) is rejected, matching
+     * skyflow-js and the iOS SDK. With `preserveFileName = false` a generated name is uploaded, so
+     * the name is not checked.
      *
      * @param maxFileSizeBytes  effective per-file cap in bytes.
+     * @param preserveFileName  whether the original name is kept (and therefore validated).
      */
     fun validateFile(
         file: SelectedFile,
@@ -88,6 +102,7 @@ internal object FileUploadValidator {
         maxFileSizeBytes: Long,
         tag: String?,
         logLevel: LogLevel,
+        preserveFileName: Boolean = false,
     ) {
         val ext = file.extension
 
@@ -97,13 +112,10 @@ internal object FileUploadValidator {
             )
         }
 
-        if (!allowedFileType.isNullOrEmpty()) {
-            val allowed = allowedFileType.map { it.trimStart('.').lowercase() }
-            if (!allowed.contains(ext)) {
-                throw SkyflowInternalError(
-                    SkyflowErrorCode.FILE_TYPE_NOT_ALLOWED, tag, logLevel, arrayOf(file.name)
-                )
-            }
+        if (!allowedFileType.isNullOrEmpty() && !matchesAllowedType(file, allowedFileType)) {
+            throw SkyflowInternalError(
+                SkyflowErrorCode.FILE_TYPE_NOT_ALLOWED, tag, logLevel, arrayOf(file.name)
+            )
         }
 
         if (blockEmptyFiles && file.sizeBytes == 0L) {
@@ -116,6 +128,36 @@ internal object FileUploadValidator {
             throw SkyflowInternalError(
                 SkyflowErrorCode.FILE_SIZE_EXCEEDED, tag, logLevel, arrayOf(file.name)
             )
+        }
+
+        // With preserveFileName the original name is uploaded, so it must match the allowed-name set
+        // (reject rather than silently clean) — parity with skyflow-js and the iOS SDK.
+        if (preserveFileName && !isValidFileName(file.name)) {
+            throw SkyflowInternalError(
+                SkyflowErrorCode.INVALID_FILE_NAME, tag, logLevel, arrayOf(file.name)
+            )
+        }
+    }
+
+    /**
+     * Whether [file] matches any entry in [allowedFileType]. Each entry is a file extension
+     * (`".pdf"` or `"pdf"`), an exact MIME type (`"application/pdf"`) or a MIME wildcard
+     * (an `image/` prefix ending in `*`) — the same cross-SDK contract, not extension-only.
+     * Extension entries are matched against the file's extension; MIME and wildcard entries against
+     * its resolved content type ([SelectedFile.mimeType], which the picker fills from the extension
+     * when the provider omits it). A null/unresolved MIME simply can't satisfy a MIME/wildcard entry.
+     */
+    private fun matchesAllowedType(file: SelectedFile, allowedFileType: Array<String>): Boolean {
+        val ext = file.extension
+        val mime = file.mimeType?.trim()?.lowercase()
+        return allowedFileType.any { raw ->
+            val entry = raw.trim().lowercase()
+            when {
+                entry.isEmpty() -> false
+                entry.endsWith("/*") -> mime != null && mime.startsWith(entry.dropLast(1))
+                entry.contains('/') -> mime == entry
+                else -> ext.isNotEmpty() && ext == entry.trimStart('.')
+            }
         }
     }
 }

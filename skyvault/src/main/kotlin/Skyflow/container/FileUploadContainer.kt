@@ -144,6 +144,7 @@ internal fun Container<CollectContainer>.validateFileElement(
             maxFileSizeBytes = maxSize,
             tag = fileTag,
             logLevel = logLevel,
+            preserveFileName = element.collectOptions.preserveFileName,
         )
     }
 }

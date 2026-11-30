@@ -6,6 +6,8 @@ import Skyflow.core.file.FileUploadValidator
 import Skyflow.core.file.SelectedFile
 import android.net.Uri
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,6 +25,15 @@ class FileUploadValidatorTest {
 
     private fun file(name: String, size: Long = 100L): SelectedFile =
         SelectedFile(Uri.parse("content://test/$name"), name, size, "application/octet-stream")
+
+    private fun file(name: String, mime: String?, size: Long = 100L): SelectedFile =
+        SelectedFile(Uri.parse("content://test/$name"), name, size, mime)
+
+    private fun validateType(file: SelectedFile, allowed: Array<String>?) =
+        FileUploadValidator.validateFile(
+            file, allowedFileType = allowed, blockEmptyFiles = false,
+            maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log
+        )
 
     /** Assert that [block] throws a [SkyflowError]. */
     private fun assertRejects(block: () -> Unit) {
@@ -136,6 +147,58 @@ class FileUploadValidatorTest {
         )
     }
 
+    // --- validateFile: allowedFileType by MIME type and wildcard (skyflow-js / iOS parity) ---
+
+    @Test
+    fun exactMimeTypeInAllowedListIsAccepted() {
+        validateType(file("statement.pdf", "application/pdf"), arrayOf("application/pdf"))
+    }
+
+    @Test
+    fun exactMimeTypeNotInAllowedListIsRejected() {
+        assertRejects {
+            validateType(file("photo.png", "image/png"), arrayOf("application/pdf"))
+        }
+    }
+
+    @Test
+    fun mimeTypeMatchesEvenWhenExtensionIsNotInTheList() {
+        // Proves matching is not extension-only: a file with no extension but a PDF content type is
+        // accepted by a MIME allow-list (would wrongly reject before the fix).
+        validateType(file("scan", "application/pdf"), arrayOf("application/pdf"))
+    }
+
+    @Test
+    fun mimeWildcardAcceptsAnyMatchingSubtype() {
+        validateType(file("pic.jpg", "image/jpeg"), arrayOf("image/*"))
+        validateType(file("pic.png", "image/png"), arrayOf("image/*"))
+    }
+
+    @Test
+    fun mimeWildcardRejectsNonMatchingType() {
+        assertRejects {
+            validateType(file("doc.pdf", "application/pdf"), arrayOf("image/*"))
+        }
+    }
+
+    @Test
+    fun mixedExtensionAndMimeAndWildcardListMatchesAny() {
+        val allowed = arrayOf(".pdf", "image/*", "text/csv")
+        validateType(file("a.pdf", "application/octet-stream"), allowed) // by extension
+        validateType(file("b.heic", "image/heic"), allowed)              // by wildcard
+        validateType(file("c.csv", "text/csv"), allowed)                 // by exact MIME
+        assertRejects { validateType(file("d.mov", "video/quicktime"), allowed) }
+    }
+
+    @Test
+    fun unresolvedMimeCannotSatisfyAMimeOnlyAllowList() {
+        // A file whose content type is unknown can't match a MIME/wildcard entry (there is no
+        // extension entry to fall back on here), so it is rejected rather than wrongly accepted.
+        assertRejects {
+            validateType(file("mystery", mime = null), arrayOf("application/pdf"))
+        }
+    }
+
     // --- validateFile: empty / size ---
 
     @Test
@@ -171,13 +234,54 @@ class FileUploadValidatorTest {
         )
     }
 
+    // --- validateFile: file name (preserveFileName; skyflow-js / iOS parity) ---
+
     @Test
-    fun ordinaryNameWithSpacesIsNotRejected() {
-        // Names are cleaned, never rejected (the cross-SDK fix) — this must not throw.
+    fun nameWithSpacesIsRejectedWhenPreserveFileNameIsOn() {
+        // preserveFileName = true uploads the original name, so a name outside the allowed set is
+        // rejected (matching the iOS SDK / skyflow-js) rather than silently cleaned.
+        assertRejects {
+            FileUploadValidator.validateFile(
+                file("my vacation photo.jpg"), allowedFileType = null, blockEmptyFiles = false,
+                maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log, preserveFileName = true
+            )
+        }
+    }
+
+    @Test
+    fun invalidNameIsAllowedWhenPreserveFileNameIsOff() {
+        // preserveFileName = false uploads a generated name, so the original name is not checked.
         FileUploadValidator.validateFile(
             file("my vacation photo.jpg"), allowedFileType = null, blockEmptyFiles = false,
-            maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log
+            maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log, preserveFileName = false
         )
+    }
+
+    @Test
+    fun validNameIsAcceptedWhenPreserveFileNameIsOn() {
+        FileUploadValidator.validateFile(
+            file("invoice-2024_final(1).pdf"), allowedFileType = null, blockEmptyFiles = false,
+            maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log, preserveFileName = true
+        )
+    }
+
+    @Test
+    fun nameWithTrailingWhitespaceIsAcceptedWhenPreserveFileNameIsOn() {
+        // The name is trimmed before the check (consistent with sanitizeFileName and the extension
+        // logic), so surrounding whitespace alone does not reject an otherwise-valid name.
+        FileUploadValidator.validateFile(
+            file("statement.pdf "), allowedFileType = null, blockEmptyFiles = false,
+            maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log, preserveFileName = true
+        )
+    }
+
+    @Test
+    fun isValidFileNameMatchesTheAllowedSet() {
+        assertTrue(FileUploadValidator.isValidFileName("invoice-2024_final(1).pdf"))
+        assertTrue(FileUploadValidator.isValidFileName("a!b_c.d*e.png"))
+        assertFalse(FileUploadValidator.isValidFileName("my photo.jpg")) // space
+        assertFalse(FileUploadValidator.isValidFileName("résumé.pdf"))   // non-ASCII
+        assertFalse(FileUploadValidator.isValidFileName("   "))          // blank
     }
 
     // --- sanitizeFileName ---

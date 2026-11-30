@@ -170,7 +170,14 @@ internal class FilePicker(
         // size/empty-file validation actually runs — otherwise an unknown size (-1) slips past both
         // the per-file cap and the empty-file check.
         if (size < 0L) size = sizeFromDescriptor(uri)
-        return SelectedFile(uri, name, size, context.contentResolver.getType(uri))
+        // Resolve the MIME type so MIME / wildcard allowedFileType entries validate reliably. Prefer
+        // the provider's type; fall back to the extension when it omits one (some providers do).
+        var mime = context.contentResolver.getType(uri)
+        if (mime == null) {
+            val ext = name.trim().substringAfterLast('.', "").trim().lowercase()
+            if (ext.isNotEmpty()) mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        }
+        return SelectedFile(uri, name, size, mime)
     }
 
     /** Resolve a file's byte length from its descriptor, or -1 if the provider can't report it. */
@@ -197,10 +204,17 @@ internal class FilePicker(
     private fun mimeTypesFor(allowed: Array<String>?): Array<String> {
         if (allowed.isNullOrEmpty()) return arrayOf("*/*")
         val map = MimeTypeMap.getSingleton()
-        val mimes = allowed
-            .map { it.trimStart('.').lowercase() }
-            .mapNotNull { map.getMimeTypeFromExtension(it) }
-            .distinct()
+        // allowedFileType may be extensions (".pdf"), MIME types ("application/pdf") or MIME
+        // wildcards ("image/*") — the same contract as skyflow-js / iOS. MIME entries and wildcards
+        // are valid EXTRA_MIME_TYPES values and pass straight through; extensions are mapped to MIME.
+        val mimes = allowed.mapNotNull { raw ->
+            val entry = raw.trim().lowercase()
+            when {
+                entry.isEmpty() -> null
+                entry.contains('/') -> entry
+                else -> map.getMimeTypeFromExtension(entry.trimStart('.'))
+            }
+        }.distinct()
         return if (mimes.isEmpty()) arrayOf("*/*") else mimes.toTypedArray()
     }
 }

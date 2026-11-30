@@ -99,6 +99,9 @@ class FileUploadActivity : AppCompatActivity() {
             ),
             CollectElementOptions(
                 required = false,
+                // allowedFileType accepts extensions (".pdf"), exact MIME types ("application/pdf")
+                // and MIME wildcards ("image/*"), matched case-insensitively — same as skyflow-js / iOS.
+                allowedFileType = arrayOf("image/*", "application/pdf"),
                 sources = arrayOf(FileSource.FILES, FileSource.PHOTOS)
             )
         )

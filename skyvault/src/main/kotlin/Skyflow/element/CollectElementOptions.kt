@@ -6,11 +6,14 @@ package Skyflow
  * and ignored by text elements — the same single options class text and file fields share in
  * skyflow-js / iOS. skyvault's own copy, so none of this reaches flowvault.
  *
- * @param allowedFileType     extensions the picker accepts and the SDK validates, e.g.
- *                            `arrayOf(".pdf", ".png")`. `null`/empty = any (minus the blocked list).
+ * @param allowedFileType     the types the picker accepts and the SDK validates: file extensions
+ *                            (`".pdf"`), exact MIME types (`"application/pdf"`) or MIME wildcards (an
+ *                            `image/` prefix ending in `*`) — the same contract as skyflow-js / iOS.
+ *                            `null`/empty = any (minus the blocked list).
  * @param blockEmptyFiles     reject a selected file whose size is 0 bytes.
- * @param preserveFileName    `true` (default) keeps the original name; `false` sends a generated UUID
- *                            name, keeping any PII in the file name out of the vault.
+ * @param preserveFileName    `true` (default) keeps the original name, which must contain only
+ *                            alphanumerics and ! - _ . * ( ) or the upload is rejected; `false` sends
+ *                            a generated UUID name, keeping any PII in the file name out of the vault.
  * @param returnFileMetadata  ask the server to return `fileName` / `fileSize` / `fileType` on success.
  * @param maxFileSize         per-file byte cap. [FileElementType.MULTI_FILE_INPUT] only; a single
  *                            [FileElementType.FILE_INPUT] is fixed at 32 MB by the server.
