@@ -52,8 +52,10 @@ internal object ImageMetadataStripper {
 
     /**
      * Copy [file] to a private cache file with [SENSITIVE_TAGS] removed and return it (the caller
-     * uploads from it and then deletes it), or `null` if stripping isn't applicable or fails — in
-     * which case the caller streams straight from the Uri, unstripped, rather than blocking the upload.
+     * uploads from it and then deletes it), or `null` when the file isn't a strippable image (not
+     * applicable). A strip *failure* on a file that IS a strippable image also returns `null`, and the
+     * caller treats that as a hard error (fail-closed) rather than uploading the original with its
+     * GPS/EXIF intact — so a `null` here is only safe to stream unstripped when [shouldStrip] is false.
      */
     fun stripToTempFile(context: Context, file: SelectedFile): File? {
         if (!shouldStrip(file)) return null

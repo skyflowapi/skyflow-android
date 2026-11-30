@@ -31,8 +31,10 @@ internal class FileUploadRequestBody(
     override fun contentLength(): Long = declaredLength
 
     override fun writeTo(sink: BufferedSink) {
+        // Don't put the content:// Uri in the message: it can embed the document id / file name, and
+        // this text is surfaced back to the host in the error response.
         val input = contentResolver.openInputStream(uri)
-            ?: throw IOException("Unable to open input stream for $uri")
+            ?: throw IOException("Unable to open input stream for the selected file.")
         input.use { stream ->
             sink.writeAll(stream.source())
         }

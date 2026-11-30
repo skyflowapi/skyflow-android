@@ -164,7 +164,9 @@ internal class FilePicker(
                 }
             }
         } catch (e: Exception) {
-            Logger.error(tag, "Could not read file metadata: ${e.message}", logLevel)
+            // Log the exception type only: e.message from a content-resolver failure (e.g. a
+            // SecurityException) often embeds the content:// Uri, which can carry the file name.
+            Logger.error(tag, "Could not read file metadata: ${e.javaClass.simpleName}", logLevel)
         }
         // Some providers omit OpenableColumns.SIZE. Fall back to the file-descriptor length so the
         // size/empty-file validation actually runs — otherwise an unknown size (-1) slips past both

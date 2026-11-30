@@ -19,6 +19,7 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -229,7 +230,16 @@ internal class FileUploadAPICallback(
     ) {
         // Prepare and enqueue off the token-delivery thread, which is the caller's (often the UI)
         // thread for a cached/synchronous token — preparing an image can copy+rewrite a 32 MB file.
-        prepExecutor.execute { prepareAndEnqueue(element, file, skyflowIdOverride, index) }
+        try {
+            prepExecutor.execute { prepareAndEnqueue(element, file, skyflowIdOverride, index) }
+        } catch (e: RejectedExecutionException) {
+            // cancelFileUploads() shut the executor down before this file was dispatched — e.g. a
+            // cancel that raced the token fetch, so the whole direct path is submitted after shutdown.
+            // Resolve the slot here (the cancelled guard in prepareAndEnqueue never runs for a task
+            // that was never queued) so the completion latch stays exact and the public callback
+            // still fires exactly once instead of hanging.
+            recordError(index, file.name, 0, "Upload cancelled.")
+        }
     }
 
     private fun prepareAndEnqueue(
