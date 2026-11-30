@@ -59,6 +59,14 @@ internal class FileUploadAPICallback(
 ) : Callback {
 
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder().apply {
+        // File bodies can be large (up to the 32 MB single-file cap) and a slow network can take well
+        // over OkHttp's default 10s socket timeouts to stream them, which would fail an otherwise fine
+        // upload. Disable the per-operation write/read caps (0 = no timeout) and keep only a modest
+        // connect timeout; a caller that wants a hard overall limit sets FileUploadOptions.timeoutMs,
+        // applied below as callTimeout.
+        connectTimeout(30, TimeUnit.SECONDS)
+        writeTimeout(0, TimeUnit.MILLISECONDS)
+        readTimeout(0, TimeUnit.MILLISECONDS)
         val timeout = uploadOptions?.timeoutMs ?: 0L
         if (timeout > 0L) callTimeout(timeout, TimeUnit.MILLISECONDS)
     }.build()
