@@ -82,11 +82,10 @@ internal class APIClient(
         selections: List<Skyflow.collect.client.FileSelection>,
         metaData: JSONObject?,
         callback: Callback,
-        uploadOptions: FileUploadOptions? = null,
     ) {
         try {
             val uploadCallback = Skyflow.collect.client.FileUploadAPICallback(
-                this, selections, metaData, callback, logLevel, uploadOptions
+                this, selections, metaData, callback, logLevel
             )
             synchronized(activeFileUploads) {
                 val list = activeFileUploads.getOrPut(owner) { mutableListOf() }

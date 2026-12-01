@@ -1,17 +1,15 @@
 package Skyflow.core.file
 
-import Skyflow.LogLevel
-import Skyflow.SkyflowErrorCode
-import Skyflow.SkyflowInternalError
-
 /**
  * Client-side file validation shared by both SDKs. Pure and contract-agnostic: it works on
  * primitives + [SelectedFile] (no skyvault/flowvault types), so it lives in `common/` and can be
  * reused when flowvault adopts file upload.
  *
- * Every check throws [SkyflowInternalError] (which is the product's `SkyflowError`) so the failure
- * flows into the caller's `onFailure` with no network request — the "fail fast" contract from the
- * design doc. The server enforces these too; this is the first, friendlier line of defence.
+ * [validate] returns a [FileValidationError] (or `null` when the selection is valid) rather than
+ * throwing — the element shows its [FileValidationError.displayMessage] as soon as files are picked,
+ * and `uploadFiles(...)` reports its [FileValidationError.reportMessage]. The order of checks matches
+ * the other native SDK so both surface the same error for the same selection. The server enforces
+ * these rules too; this is the first, friendlier line of defence.
  */
 internal object FileUploadValidator {
 
@@ -21,7 +19,7 @@ internal object FileUploadValidator {
      */
     const val SINGLE_FILE_MAX_BYTES: Long = 32_000_000L
 
-    /** Default max files for a multi-file element when [maxFileCount] is not set. */
+    /** Default max files for a multi-file element when `maxFileCount` is not set. */
     const val DEFAULT_MAX_FILE_COUNT: Int = 4
 
     // Dangerous/unsupported types, blocked regardless of allowedFileType (.apk is Android-specific).
@@ -53,87 +51,90 @@ internal object FileUploadValidator {
     }
 
     /**
-     * Validate the number of files picked for one element.
+     * Validate one element's current selection. Returns the first [FileValidationError], or `null`
+     * when every file passes.
      *
-     * @param count       how many files are currently selected.
-     * @param required    whether at least one file must be selected.
-     * @param maxCount    the effective max (already defaulted by the caller for multi-file).
+     * @param isMultiple        a multi-file element (honours [maxFileCount]); single otherwise.
+     * @param required          at least one file must be selected.
+     * @param maxFileSizeBytes  effective per-file cap in bytes.
+     * @param maxFileCount      effective max file count (1 for a single element).
+     * @param preserveFileName  when on, the original name is uploaded and so is validated.
      */
-    fun validateCount(
-        count: Int,
+    fun validate(
+        files: List<SelectedFile>,
+        isMultiple: Boolean,
         required: Boolean,
-        maxCount: Int,
-        column: String?,
-        tag: String?,
-        logLevel: LogLevel,
-    ) {
-        if (count == 0) {
-            if (required) {
-                throw SkyflowInternalError(
-                    SkyflowErrorCode.FILE_NOT_SELECTED, tag, logLevel, arrayOf(column ?: "")
-                )
-            }
-            return
+        allowedFileType: Array<String>?,
+        blockEmptyFiles: Boolean,
+        preserveFileName: Boolean,
+        maxFileSizeBytes: Long,
+        maxFileCount: Int,
+    ): FileValidationError? {
+        if (files.isEmpty()) {
+            return if (required) FileValidationError.NoFileSelected else null
         }
-        if (count > maxCount) {
-            throw SkyflowInternalError(
-                SkyflowErrorCode.FILE_COUNT_EXCEEDED, tag, logLevel, arrayOf(column ?: "")
-            )
-        }
+        return if (isMultiple)
+            validateMultiple(files, allowedFileType, blockEmptyFiles, preserveFileName, maxFileSizeBytes, maxFileCount)
+        else
+            validateSingle(files[0], allowedFileType, blockEmptyFiles, preserveFileName, maxFileSizeBytes)
     }
 
-    /**
-     * Validate a single picked file: type, emptiness, size, and — when [preserveFileName] is on —
-     * the file name. With `preserveFileName = true` the original name is uploaded, so a name with
-     * characters outside the allowed set (alphanumerics and ! - _ . * ( )) is rejected. With
-     * `preserveFileName = false` a generated name is uploaded, so
-     * the name is not checked.
-     *
-     * @param maxFileSizeBytes  effective per-file cap in bytes.
-     * @param preserveFileName  whether the original name is kept (and therefore validated).
-     */
-    fun validateFile(
+    private fun validateSingle(
         file: SelectedFile,
         allowedFileType: Array<String>?,
         blockEmptyFiles: Boolean,
+        preserveFileName: Boolean,
         maxFileSizeBytes: Long,
-        tag: String?,
-        logLevel: LogLevel,
-        preserveFileName: Boolean = false,
-    ) {
-        val ext = file.extension
+    ): FileValidationError? {
+        contentError(file, allowedFileType, blockEmptyFiles)?.let { return it }
+        if (file.sizeBytes > maxFileSizeBytes) return FileValidationError.InvalidFileSize
+        return nameError(file, preserveFileName)
+    }
 
-        if (BLOCKED_EXTENSIONS.contains(ext)) {
-            throw SkyflowInternalError(
-                SkyflowErrorCode.FILE_TYPE_NOT_ALLOWED, tag, logLevel, arrayOf(file.name)
-            )
+    private fun validateMultiple(
+        files: List<SelectedFile>,
+        allowedFileType: Array<String>?,
+        blockEmptyFiles: Boolean,
+        preserveFileName: Boolean,
+        maxFileSizeBytes: Long,
+        maxFileCount: Int,
+    ): FileValidationError? {
+        val countExceeded = files.size > maxFileCount
+        val oversized = files.filter { it.sizeBytes > maxFileSizeBytes }
+        if (countExceeded) {
+            return if (oversized.isEmpty())
+                FileValidationError.FileCountExceeded(maxFileCount)
+            else
+                FileValidationError.FileCountAndSizeExceeded(maxFileCount, maxFileSizeBytes)
         }
+        if (oversized.isNotEmpty()) {
+            return FileValidationError.FileSizeExceeded(maxFileSizeBytes, oversized.map { it.name })
+        }
+        for (file in files) {
+            (contentError(file, allowedFileType, blockEmptyFiles) ?: nameError(file, preserveFileName))
+                ?.let { return it }
+        }
+        return null
+    }
 
+    /** Type (blocked list + allowedFileType) and emptiness. */
+    private fun contentError(
+        file: SelectedFile,
+        allowedFileType: Array<String>?,
+        blockEmptyFiles: Boolean,
+    ): FileValidationError? {
+        if (BLOCKED_EXTENSIONS.contains(file.extension)) return FileValidationError.InvalidFileType
         if (!allowedFileType.isNullOrEmpty() && !matchesAllowedType(file, allowedFileType)) {
-            throw SkyflowInternalError(
-                SkyflowErrorCode.FILE_TYPE_NOT_ALLOWED, tag, logLevel, arrayOf(file.name)
-            )
+            return FileValidationError.InvalidFileType
         }
+        if (blockEmptyFiles && file.sizeBytes == 0L) return FileValidationError.InvalidFileSize
+        return null
+    }
 
-        if (blockEmptyFiles && file.sizeBytes == 0L) {
-            throw SkyflowInternalError(
-                SkyflowErrorCode.EMPTY_FILE, tag, logLevel, arrayOf(file.name)
-            )
-        }
-
-        if (file.sizeBytes > maxFileSizeBytes) {
-            throw SkyflowInternalError(
-                SkyflowErrorCode.FILE_SIZE_EXCEEDED, tag, logLevel, arrayOf(file.name)
-            )
-        }
-
-        // With preserveFileName the original name is uploaded, so it must match the allowed-name set
-        // (reject rather than silently clean).
-        if (preserveFileName && !isValidFileName(file.name)) {
-            throw SkyflowInternalError(
-                SkyflowErrorCode.INVALID_FILE_NAME, tag, logLevel, arrayOf(file.name)
-            )
-        }
+    /** Original name is uploaded when [preserveFileName] is on, so reject a name outside the set. */
+    private fun nameError(file: SelectedFile, preserveFileName: Boolean): FileValidationError? {
+        if (preserveFileName && !isValidFileName(file.name)) return FileValidationError.InvalidFileName
+        return null
     }
 
     /**

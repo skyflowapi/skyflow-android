@@ -2308,7 +2308,6 @@ Skyflow.CollectElementOptions(
     returnFileMetadata: Boolean,       // ask the server to return fileName / fileSize / fileType on success (default false)
     maxFileSize: Long,                 // per-file byte cap — MULTI_FILE_INPUT only (default 32 MB; single is fixed at 32 MB)
     maxFileCount: Int,                 // max files for one MULTI_FILE_INPUT upload (default 4)
-    stripImageMetadata: Boolean,       // remove GPS/EXIF metadata from JPEG photos before upload (default false)
     sources: Array<Skyflow.FileSource> // which pickers to offer (default [FILES, PHOTOS])
 )
 ```
@@ -2318,8 +2317,6 @@ With `preserveFileName = true` (the default) the original name is uploaded, so i
 `allowedFileType` accepts file extensions (`".pdf"`), exact MIME types (`"application/pdf"`) and MIME wildcards (`"image/*"`), matched case-insensitively. Extension entries match the file's extension; MIME and wildcard entries match its resolved content type.
 
 The SDK always rejects `.zip`, `.exe`, `.rar`, `.deb`, and `.apk` files, even when `allowedFileType` lists them or is `null`.
-
-With `stripImageMetadata = true`, JPEGs (matched by extension **or** `image/jpeg` MIME type) have their GPS, destination-coordinate, timestamp and camera make/model EXIF removed before upload. This is **fail-closed**: if a JPEG is selected but its metadata can't be removed, that file fails rather than uploading with its location intact. Non-JPEG files are unaffected and upload normally.
 
 **`sources` — `Skyflow.FileSource`**
 
@@ -2386,23 +2383,12 @@ container.uploadFiles(metaData, object : Skyflow.Callback {
 
 All file elements are re-validated first (type, size, count, empty); the call fails fast, with no network request, if any required element is empty or any file is invalid.
 
-### Timeout, progress and cancel
+### Cancel an in-flight upload
 
-Pass `Skyflow.FileUploadOptions` to set a per-upload timeout and observe byte progress, and call `container.cancelFileUploads()` to stop an in-flight upload:
+Call `container.cancelFileUploads()` to stop an upload that is still running:
 
 ```kotlin
-val uploadOptions = Skyflow.FileUploadOptions(
-    timeoutMs = 30_000,   // fail a stalled upload after 30s (0 = no timeout)
-    progressListener = object : Skyflow.FileUploadProgressListener {
-        override fun onProgress(bytesUploaded: Long, totalBytes: Long) {
-            // fires on a background thread — post to the main thread for UI
-        }
-    }
-)
-container.uploadFiles(callback, uploadOptions)
-// or: container.uploadFiles(metaData, callback, uploadOptions)
-
-// later, e.g. from a Cancel button:
+// e.g. from a Cancel button while an upload is in progress:
 container.cancelFileUploads()   // pending files resolve as cancellation errors
 ```
 
