@@ -1,27 +1,25 @@
 package com.Skyflow
 
-import Skyflow.LogLevel
-import Skyflow.SkyflowError
 import Skyflow.core.file.FileUploadValidator
+import Skyflow.core.file.FileValidationError
 import Skyflow.core.file.SelectedFile
 import android.net.Uri
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
  * Unit tests for the shared client-side file validator ([FileUploadValidator]). Covers the count,
- * type, empty and size rules, the name-sanitizing helper, and the exported constants.
+ * type, empty, size and name rules, the two message forms (display vs report), the name-sanitizing
+ * helper, and the exported constants. [FileUploadValidator.validate] returns a [FileValidationError]
+ * (or null) rather than throwing.
  */
 @RunWith(RobolectricTestRunner::class)
 class FileUploadValidatorTest {
-
-    private val tag = "FileUploadValidatorTest"
-    private val log = LogLevel.ERROR
 
     private fun file(name: String, size: Long = 100L): SelectedFile =
         SelectedFile(Uri.parse("content://test/$name"), name, size, "application/octet-stream")
@@ -29,21 +27,36 @@ class FileUploadValidatorTest {
     private fun file(name: String, mime: String?, size: Long = 100L): SelectedFile =
         SelectedFile(Uri.parse("content://test/$name"), name, size, mime)
 
-    private fun validateType(file: SelectedFile, allowed: Array<String>?) =
-        FileUploadValidator.validateFile(
-            file, allowedFileType = allowed, blockEmptyFiles = false,
-            maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log
-        )
+    /** Validate a single-file element's selection. */
+    private fun single(
+        file: SelectedFile,
+        allowed: Array<String>? = null,
+        blockEmpty: Boolean = false,
+        preserve: Boolean = false,
+        maxSize: Long = 32_000_000L,
+        required: Boolean = false,
+    ): FileValidationError? = FileUploadValidator.validate(
+        listOf(file), isMultiple = false, required = required, allowedFileType = allowed,
+        blockEmptyFiles = blockEmpty, preserveFileName = preserve, maxFileSizeBytes = maxSize,
+        maxFileCount = 1,
+    )
 
-    /** Assert that [block] throws a [SkyflowError]. */
-    private fun assertRejects(block: () -> Unit) {
-        try {
-            block()
-            fail("expected a SkyflowError to be thrown")
-        } catch (e: SkyflowError) {
-            // expected
-        }
-    }
+    /** Validate a multi-file element's selection. */
+    private fun multi(
+        files: List<SelectedFile>,
+        allowed: Array<String>? = null,
+        blockEmpty: Boolean = false,
+        preserve: Boolean = false,
+        maxSize: Long = 32_000_000L,
+        maxCount: Int = 4,
+        required: Boolean = false,
+    ): FileValidationError? = FileUploadValidator.validate(
+        files, isMultiple = true, required = required, allowedFileType = allowed,
+        blockEmptyFiles = blockEmpty, preserveFileName = preserve, maxFileSizeBytes = maxSize,
+        maxFileCount = maxCount,
+    )
+
+    private fun type(file: SelectedFile, allowed: Array<String>?) = single(file, allowed)
 
     // --- constants ---
 
@@ -57,222 +70,162 @@ class FileUploadValidatorTest {
         assertEquals(4, FileUploadValidator.DEFAULT_MAX_FILE_COUNT)
     }
 
-    // --- validateCount ---
+    // --- count / required ---
 
     @Test
-    fun requiredWithNoFilesIsRejected() {
-        assertRejects {
-            FileUploadValidator.validateCount(0, required = true, maxCount = 1, "document", tag, log)
-        }
+    fun requiredWithNoFilesIsNoFileSelected() {
+        val result = FileUploadValidator.validate(
+            emptyList(), isMultiple = false, required = true, allowedFileType = null,
+            blockEmptyFiles = false, preserveFileName = false, maxFileSizeBytes = 32_000_000L,
+            maxFileCount = 1,
+        )
+        assertTrue(result is FileValidationError.NoFileSelected)
     }
 
     @Test
-    fun notRequiredWithNoFilesIsAllowed() {
-        FileUploadValidator.validateCount(0, required = false, maxCount = 1, "document", tag, log)
+    fun notRequiredWithNoFilesIsValid() {
+        assertNull(multi(emptyList(), required = false))
     }
 
     @Test
-    fun countWithinMaxIsAllowed() {
-        FileUploadValidator.validateCount(3, required = true, maxCount = 4, "attachments", tag, log)
+    fun countWithinMaxIsValid() {
+        assertNull(multi(listOf(file("a.pdf"), file("b.pdf"), file("c.pdf")), maxCount = 4))
     }
 
     @Test
-    fun countOverMaxIsRejected() {
-        assertRejects {
-            FileUploadValidator.validateCount(5, required = true, maxCount = 4, "attachments", tag, log)
-        }
+    fun countOverMaxIsFileCountExceeded() {
+        val result = multi(List(5) { file("f$it.pdf") }, maxCount = 4)
+        assertTrue(result is FileValidationError.FileCountExceeded)
     }
 
-    // --- validateFile: type ---
+    @Test
+    fun countAndSizeOverMaxIsCombinedError() {
+        val files = List(5) { file("f$it.pdf", size = 6_000_000L) }
+        val result = multi(files, maxSize = 5_000_000L, maxCount = 4)
+        assertTrue(result is FileValidationError.FileCountAndSizeExceeded)
+    }
+
+    // --- type ---
 
     @Test
-    fun blockedExtensionIsRejectedEvenWhenAllowedListIsEmpty() {
+    fun blockedExtensionIsInvalidFileTypeEvenWhenAllowedListIsEmpty() {
         for (blocked in listOf("app.exe", "a.zip", "a.rar", "a.deb", "a.apk")) {
-            assertRejects {
-                FileUploadValidator.validateFile(
-                    file(blocked), allowedFileType = null, blockEmptyFiles = false,
-                    maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log
-                )
-            }
+            assertTrue(single(file(blocked)) is FileValidationError.InvalidFileType)
         }
     }
 
     @Test
-    fun extensionNotInAllowedListIsRejected() {
-        assertRejects {
-            FileUploadValidator.validateFile(
-                file("photo.gif"), allowedFileType = arrayOf(".pdf", ".png"), blockEmptyFiles = false,
-                maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log
-            )
-        }
+    fun extensionNotInAllowedListIsInvalidFileType() {
+        assertTrue(type(file("photo.gif"), arrayOf(".pdf", ".png")) is FileValidationError.InvalidFileType)
     }
 
     @Test
-    fun extensionInAllowedListIsAccepted() {
+    fun extensionInAllowedListIsValid() {
         // Allowed list is matched case-insensitively and with or without the dot.
-        FileUploadValidator.validateFile(
-            file("photo.PNG"), allowedFileType = arrayOf(".pdf", "png"), blockEmptyFiles = false,
-            maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log
-        )
+        assertNull(type(file("photo.PNG"), arrayOf(".pdf", "png")))
     }
 
     @Test
-    fun blockedExtensionWithTrailingWhitespaceIsStillRejected() {
-        // Trailing whitespace must not sneak a blocked type past validation: the name is trimmed
-        // before the extension is read, matching the trimmed name that sanitizeFileName uploads.
+    fun blockedExtensionWithTrailingWhitespaceIsStillInvalid() {
         for (blocked in listOf("app.apk ", "archive.zip ", "run.EXE ")) {
-            assertRejects {
-                FileUploadValidator.validateFile(
-                    file(blocked), allowedFileType = null, blockEmptyFiles = false,
-                    maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log
-                )
-            }
+            assertTrue(single(file(blocked)) is FileValidationError.InvalidFileType)
         }
     }
 
     @Test
-    fun allowedExtensionWithTrailingWhitespaceIsAccepted() {
-        // The same trimming lets a valid type through despite trailing whitespace.
-        FileUploadValidator.validateFile(
-            file("statement.pdf "), allowedFileType = arrayOf(".pdf"), blockEmptyFiles = false,
-            maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log
-        )
+    fun allowedExtensionWithTrailingWhitespaceIsValid() {
+        assertNull(type(file("statement.pdf "), arrayOf(".pdf")))
     }
 
     @Test
-    fun anyNonBlockedTypeIsAllowedWhenNoAllowedList() {
-        FileUploadValidator.validateFile(
-            file("notes.txt"), allowedFileType = null, blockEmptyFiles = false,
-            maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log
-        )
-    }
-
-    // --- validateFile: allowedFileType by MIME type and wildcard ---
-
-    @Test
-    fun exactMimeTypeInAllowedListIsAccepted() {
-        validateType(file("statement.pdf", "application/pdf"), arrayOf("application/pdf"))
+    fun anyNonBlockedTypeIsValidWhenNoAllowedList() {
+        assertNull(single(file("notes.txt")))
     }
 
     @Test
-    fun exactMimeTypeNotInAllowedListIsRejected() {
-        assertRejects {
-            validateType(file("photo.png", "image/png"), arrayOf("application/pdf"))
-        }
+    fun exactMimeTypeInAllowedListIsValid() {
+        assertNull(type(file("statement.pdf", "application/pdf"), arrayOf("application/pdf")))
+    }
+
+    @Test
+    fun exactMimeTypeNotInAllowedListIsInvalid() {
+        assertTrue(type(file("photo.png", "image/png"), arrayOf("application/pdf")) is FileValidationError.InvalidFileType)
     }
 
     @Test
     fun mimeTypeMatchesEvenWhenExtensionIsNotInTheList() {
-        // Proves matching is not extension-only: a file with no extension but a PDF content type is
-        // accepted by a MIME allow-list (would wrongly reject before the fix).
-        validateType(file("scan", "application/pdf"), arrayOf("application/pdf"))
+        assertNull(type(file("scan", "application/pdf"), arrayOf("application/pdf")))
     }
 
     @Test
     fun mimeWildcardAcceptsAnyMatchingSubtype() {
-        validateType(file("pic.jpg", "image/jpeg"), arrayOf("image/*"))
-        validateType(file("pic.png", "image/png"), arrayOf("image/*"))
+        assertNull(type(file("pic.jpg", "image/jpeg"), arrayOf("image/*")))
+        assertNull(type(file("pic.png", "image/png"), arrayOf("image/*")))
     }
 
     @Test
     fun mimeWildcardRejectsNonMatchingType() {
-        assertRejects {
-            validateType(file("doc.pdf", "application/pdf"), arrayOf("image/*"))
-        }
+        assertTrue(type(file("doc.pdf", "application/pdf"), arrayOf("image/*")) is FileValidationError.InvalidFileType)
     }
 
     @Test
     fun mixedExtensionAndMimeAndWildcardListMatchesAny() {
         val allowed = arrayOf(".pdf", "image/*", "text/csv")
-        validateType(file("a.pdf", "application/octet-stream"), allowed) // by extension
-        validateType(file("b.heic", "image/heic"), allowed)              // by wildcard
-        validateType(file("c.csv", "text/csv"), allowed)                 // by exact MIME
-        assertRejects { validateType(file("d.mov", "video/quicktime"), allowed) }
+        assertNull(type(file("a.pdf", "application/octet-stream"), allowed)) // by extension
+        assertNull(type(file("b.heic", "image/heic"), allowed))             // by wildcard
+        assertNull(type(file("c.csv", "text/csv"), allowed))                // by exact MIME
+        assertTrue(type(file("d.mov", "video/quicktime"), allowed) is FileValidationError.InvalidFileType)
     }
 
     @Test
     fun unresolvedMimeCannotSatisfyAMimeOnlyAllowList() {
-        // A file whose content type is unknown can't match a MIME/wildcard entry (there is no
-        // extension entry to fall back on here), so it is rejected rather than wrongly accepted.
-        assertRejects {
-            validateType(file("mystery", mime = null), arrayOf("application/pdf"))
-        }
+        assertTrue(type(file("mystery", mime = null), arrayOf("application/pdf")) is FileValidationError.InvalidFileType)
     }
 
-    // --- validateFile: empty / size ---
+    // --- empty / size ---
 
     @Test
-    fun emptyFileRejectedOnlyWhenBlockEmptyFilesIsOn() {
-        assertRejects {
-            FileUploadValidator.validateFile(
-                file("empty.pdf", size = 0L), allowedFileType = null, blockEmptyFiles = true,
-                maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log
-            )
-        }
-        // same 0-byte file passes when the flag is off
-        FileUploadValidator.validateFile(
-            file("empty.pdf", size = 0L), allowedFileType = null, blockEmptyFiles = false,
-            maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log
-        )
+    fun emptyFileIsInvalidFileSizeOnlyWhenBlockEmptyFilesIsOn() {
+        assertTrue(single(file("empty.pdf", size = 0L), blockEmpty = true) is FileValidationError.InvalidFileSize)
+        assertNull(single(file("empty.pdf", size = 0L), blockEmpty = false))
     }
 
     @Test
-    fun fileOverSizeCapIsRejected() {
-        assertRejects {
-            FileUploadValidator.validateFile(
-                file("big.pdf", size = 32_000_001L), allowedFileType = null, blockEmptyFiles = false,
-                maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log
-            )
-        }
+    fun fileOverSizeCapIsInvalidFileSize() {
+        assertTrue(single(file("big.pdf", size = 32_000_001L)) is FileValidationError.InvalidFileSize)
     }
 
     @Test
-    fun fileAtSizeCapIsAccepted() {
-        FileUploadValidator.validateFile(
-            file("ok.pdf", size = 32_000_000L), allowedFileType = null, blockEmptyFiles = false,
-            maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log
-        )
-    }
-
-    // --- validateFile: file name (preserveFileName) ---
-
-    @Test
-    fun nameWithSpacesIsRejectedWhenPreserveFileNameIsOn() {
-        // preserveFileName = true uploads the original name, so a name outside the allowed set is
-        // rejected rather than silently cleaned.
-        assertRejects {
-            FileUploadValidator.validateFile(
-                file("my vacation photo.jpg"), allowedFileType = null, blockEmptyFiles = false,
-                maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log, preserveFileName = true
-            )
-        }
+    fun fileAtSizeCapIsValid() {
+        assertNull(single(file("ok.pdf", size = 32_000_000L)))
     }
 
     @Test
-    fun invalidNameIsAllowedWhenPreserveFileNameIsOff() {
-        // preserveFileName = false uploads a generated name, so the original name is not checked.
-        FileUploadValidator.validateFile(
-            file("my vacation photo.jpg"), allowedFileType = null, blockEmptyFiles = false,
-            maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log, preserveFileName = false
-        )
+    fun multiOverPerFileSizeIsFileSizeExceeded() {
+        val result = multi(listOf(file("ok.pdf"), file("big.pdf", size = 6_000_000L)), maxSize = 5_000_000L)
+        assertTrue(result is FileValidationError.FileSizeExceeded)
+    }
+
+    // --- name (preserveFileName) ---
+
+    @Test
+    fun nameWithSpacesIsInvalidFileNameWhenPreserveFileNameIsOn() {
+        assertTrue(single(file("my vacation photo.jpg"), preserve = true) is FileValidationError.InvalidFileName)
     }
 
     @Test
-    fun validNameIsAcceptedWhenPreserveFileNameIsOn() {
-        FileUploadValidator.validateFile(
-            file("invoice-2024_final(1).pdf"), allowedFileType = null, blockEmptyFiles = false,
-            maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log, preserveFileName = true
-        )
+    fun invalidNameIsValidWhenPreserveFileNameIsOff() {
+        assertNull(single(file("my vacation photo.jpg"), preserve = false))
     }
 
     @Test
-    fun nameWithTrailingWhitespaceIsAcceptedWhenPreserveFileNameIsOn() {
-        // The name is trimmed before the check (consistent with sanitizeFileName and the extension
-        // logic), so surrounding whitespace alone does not reject an otherwise-valid name.
-        FileUploadValidator.validateFile(
-            file("statement.pdf "), allowedFileType = null, blockEmptyFiles = false,
-            maxFileSizeBytes = 32_000_000L, tag = tag, logLevel = log, preserveFileName = true
-        )
+    fun validNameIsValidWhenPreserveFileNameIsOn() {
+        assertNull(single(file("invoice-2024_final(1).pdf"), preserve = true))
+    }
+
+    @Test
+    fun nameWithTrailingWhitespaceIsValidWhenPreserveFileNameIsOn() {
+        assertNull(single(file("statement.pdf "), preserve = true))
     }
 
     @Test
@@ -284,13 +237,49 @@ class FileUploadValidatorTest {
         assertFalse(FileUploadValidator.isValidFileName("   "))          // blank
     }
 
+    // --- message wording (parity with the other native SDK) ---
+
+    @Test
+    fun reportMessagesUseTheSharedWordingAndNoFileNames() {
+        assertEquals("Invalid File Type.", type(file("a.gif"), arrayOf(".pdf"))!!.reportMessage)
+        assertEquals("Invalid File Size", single(file("e.pdf", size = 0L), blockEmpty = true)!!.reportMessage)
+        assertEquals("Invalid File Size", single(file("big.pdf", size = 32_000_001L))!!.reportMessage)
+        assertEquals(
+            "Invalid File Name. Only alphanumeric characters and !-_.*() are allowed.",
+            single(file("a b.pdf"), preserve = true)!!.reportMessage,
+        )
+        assertEquals(
+            "No File Selected",
+            FileUploadValidator.validate(
+                emptyList(), isMultiple = false, required = true, allowedFileType = null,
+                blockEmptyFiles = false, preserveFileName = false, maxFileSizeBytes = 32_000_000L,
+                maxFileCount = 1,
+            )!!.reportMessage,
+        )
+        assertEquals(
+            "You can upload up to 4 files. Remove file(s) to add more",
+            multi(List(5) { file("f$it.pdf") }, maxCount = 4)!!.reportMessage,
+        )
+    }
+
+    @Test
+    fun multiSizeDisplayMessageNamesFilesButReportMessageDoesNot() {
+        val result = multi(
+            listOf(file("big1.pdf", size = 6_000_000L), file("big2.pdf", size = 7_000_000L)),
+            maxSize = 5_000_000L, maxCount = 4,
+        )!!
+        assertEquals("File exceeds the 5 MB size limit. Choose a smaller file", result.reportMessage)
+        assertFalse(result.reportMessage.contains("big1.pdf"))
+        assertTrue(result.displayMessage.contains("big1.pdf"))
+        assertTrue(result.displayMessage.contains("big2.pdf"))
+    }
+
     // --- sanitizeFileName ---
 
     @Test
     fun sanitizeReplacesSpacesAndUnsafeCharsKeepingExtension() {
         assertEquals("my_photo.jpg", FileUploadValidator.sanitizeFileName("my photo.jpg"))
         assertEquals("in_voice_.pdf", FileUploadValidator.sanitizeFileName("in voice#.pdf"))
-        // non-ASCII and spaces both become '_'; the dot/extension is preserved.
         assertEquals("r__sum__.pdf", FileUploadValidator.sanitizeFileName("ré sumé .pdf"))
     }
 

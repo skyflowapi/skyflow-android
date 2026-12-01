@@ -4,6 +4,7 @@ import Skyflow.collect.client.FileSelection
 import Skyflow.core.Logger
 import Skyflow.core.Messages
 import Skyflow.core.file.FileUploadValidator
+import Skyflow.core.file.FileValidationError
 import Skyflow.core.file.SelectedFile
 import Skyflow.core.getMessage
 import Skyflow.utils.Utils
@@ -79,7 +80,15 @@ fun Container<CollectContainer>.uploadFiles(
         // there could otherwise upload files the user picked after (and so past) validation.
         val selections = elements.map { FileSelection(it, it.getSelectedFiles()) }
         for (selection in selections) {
-            validateFileElement(selection.element, selection.files)
+            // Setup/mount problems throw and are surfaced through constructErrorResponse below.
+            checkFileElementConfig(selection.element)
+            // A per-file validation failure is reported with its bare, name-free message (the same
+            // wording the element shows), not thrown.
+            val error = validateFileSelection(selection.element, selection.files)
+            if (error != null) {
+                callback.onFailure(Utils.constructErrorResponse(error.code, error.reportMessage))
+                return
+            }
         }
         (this.client as Client).apiClient.uploadFiles(this, selections, metaData, callback, uploadOptions)
     } catch (e: Exception) {
@@ -100,10 +109,8 @@ fun Container<CollectContainer>.cancelFileUploads() {
     (this.client as Client).apiClient.cancelFileUploads(this)
 }
 
-internal fun Container<CollectContainer>.validateFileElement(
-    element: FileInputElement,
-    files: List<SelectedFile>,
-) {
+/** Setup/mount checks that are errors regardless of the files picked. Throws on the first problem. */
+internal fun Container<CollectContainer>.checkFileElementConfig(element: FileInputElement) {
     val logLevel = configuration.options.logLevel
 
     if (!element.isAttachedToWindow()) {
@@ -123,26 +130,22 @@ internal fun Container<CollectContainer>.validateFileElement(
             arrayOf(element.fileType.name)
         )
     }
+}
 
-    FileUploadValidator.validateCount(
-        count = files.size,
-        required = element.isRequired,
-        maxCount = element.effectiveMaxFileCount(),
-        column = element.columnName,
-        tag = fileTag,
-        logLevel = logLevel,
+/** Per-file validation for one element's selection; returns the first failure, or null when valid. */
+internal fun FileInputElement.validateFileSelection(files: List<SelectedFile>): FileValidationError? =
+    FileUploadValidator.validate(
+        files = files,
+        isMultiple = isMultiple,
+        required = isRequired,
+        allowedFileType = collectOptions.allowedFileType,
+        blockEmptyFiles = collectOptions.blockEmptyFiles,
+        preserveFileName = collectOptions.preserveFileName,
+        maxFileSizeBytes = effectiveMaxFileSizeBytes(),
+        maxFileCount = effectiveMaxFileCount(),
     )
 
-    val maxSize = element.effectiveMaxFileSizeBytes()
-    for (file in files) {
-        FileUploadValidator.validateFile(
-            file = file,
-            allowedFileType = element.collectOptions.allowedFileType,
-            blockEmptyFiles = element.collectOptions.blockEmptyFiles,
-            maxFileSizeBytes = maxSize,
-            tag = fileTag,
-            logLevel = logLevel,
-            preserveFileName = element.collectOptions.preserveFileName,
-        )
-    }
-}
+internal fun Container<CollectContainer>.validateFileSelection(
+    element: FileInputElement,
+    files: List<SelectedFile>,
+): FileValidationError? = element.validateFileSelection(files)

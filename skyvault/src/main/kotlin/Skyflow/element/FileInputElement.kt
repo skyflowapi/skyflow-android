@@ -2,6 +2,7 @@ package Skyflow
 
 import Skyflow.core.Logger
 import Skyflow.core.file.FileUploadValidator
+import Skyflow.core.file.FileValidationError
 import Skyflow.core.file.SelectedFile
 import Skyflow.utils.EventName
 import android.content.Context
@@ -43,7 +44,7 @@ import java.util.Locale
 class FileInputElement internal constructor(
     context: Context,
     internal val logLevel: LogLevel,
-) : Element(context) {
+) : Element(context), BaseElement {
 
     internal lateinit var fileInput: CollectElementInput
     internal lateinit var collectOptions: CollectElementOptions
@@ -76,6 +77,10 @@ class FileInputElement internal constructor(
     private var attachedToWindow = false
     private var readyEmitted = false
     private var focused = false
+
+    // An error set by the app via [setError]; takes precedence over the computed validation error
+    // until [resetError] clears it (mirrors TextField).
+    private var userError: String = ""
 
     /** The configured file type; [FileElementType.FILE_INPUT] until the field is set up. */
     internal val fileType: FileElementType
@@ -150,7 +155,6 @@ class FileInputElement internal constructor(
      * chooser when more than one [FileSource] is available, otherwise opens that source directly.
      */
     fun openPicker() {
-        clearError()
         val sources = availableSources()
         if (sources.isEmpty()) {
             Logger.error(tag, "No file sources are available to pick from.", logLevel)
@@ -221,16 +225,13 @@ class FileInputElement internal constructor(
             selectedFiles.clear()
             picked.firstOrNull()?.let { selectedFiles.add(it) }
         } else {
-            val max = effectiveMaxFileCount()
-            var truncated = false
-            for (file in picked) {
-                if (selectedFiles.size >= max) { truncated = true; break }
-                selectedFiles.add(file)
-            }
-            if (truncated) setError("You can add up to $max files.")
+            // Keep every picked file (no truncation). An over-count selection is rejected at
+            // validation with a count error, shown on the element and reported by uploadFiles().
+            selectedFiles.addAll(picked)
         }
         deleteUnreferencedCaptures()
         renderFiles()
+        revalidate()
         emitChange()
     }
 
@@ -238,8 +239,8 @@ class FileInputElement internal constructor(
         if (index in selectedFiles.indices) {
             selectedFiles.removeAt(index)
             deleteUnreferencedCaptures()
-            clearError()
             renderFiles()
+            revalidate()
             emitChange()
         }
     }
@@ -269,8 +270,6 @@ class FileInputElement internal constructor(
         val container = filesContainer ?: return
         container.removeAllViews()
 
-        val atMax = isMultiple && selectedFiles.size >= effectiveMaxFileCount()
-
         if (selectedFiles.isEmpty()) {
             emptyView?.visibility = View.VISIBLE
         } else {
@@ -278,8 +277,10 @@ class FileInputElement internal constructor(
             selectedFiles.forEachIndexed { index, file -> container.addView(buildFileRow(index, file)) }
         }
 
+        // The trigger stays enabled even past maxFileCount: an over-count selection is rejected at
+        // validation (with a count error) rather than blocked at pick time.
         setTriggerLabel(triggerText())
-        setTriggerEnabled(!atMax)
+        setTriggerEnabled(true)
     }
 
     private fun triggerText(): String {
@@ -382,8 +383,8 @@ class FileInputElement internal constructor(
         selectedFiles.clear()
         selectedFiles.addAll(if (isMultiple) files else files.take(1))
         deleteUnreferencedCaptures()
-        clearError()
         renderFiles()
+        revalidate()
         emitChange()
     }
 
@@ -400,14 +401,55 @@ class FileInputElement internal constructor(
         if (isMultiple) (collectOptions.maxFileCount ?: FileUploadValidator.DEFAULT_MAX_FILE_COUNT)
         else 1
 
-    internal fun setError(message: String) {
+    /**
+     * Show [error] on the element and keep it shown until [resetError] is called. Takes precedence
+     * over the element's own validation message (mirrors [TextField.setError]).
+     */
+    override fun setError(error: String) {
+        userError = error
+        showErrorText(error)
+    }
+
+    /** Clear an app-set error and fall back to the current validation message, if any. */
+    override fun resetError() {
+        userError = ""
+        revalidate()
+    }
+
+    /**
+     * Recompute validation for the current selection and show its error on the element (or clear it).
+     * Called on every selection change so the element behaves like a text field — the error appears at
+     * pick time, not only when `uploadFiles()` runs. An app-set [userError] takes precedence.
+     */
+    private fun revalidate() {
+        if (userError.isNotEmpty()) {
+            showErrorText(userError)
+            return
+        }
+        val error = currentValidationError()
+        if (error != null) showErrorText(error.displayMessage) else hideErrorText()
+    }
+
+    private fun currentValidationError(): FileValidationError? =
+        FileUploadValidator.validate(
+            files = selectedFiles,
+            isMultiple = isMultiple,
+            required = isRequired,
+            allowedFileType = collectOptions.allowedFileType,
+            blockEmptyFiles = collectOptions.blockEmptyFiles,
+            preserveFileName = collectOptions.preserveFileName,
+            maxFileSizeBytes = effectiveMaxFileSizeBytes(),
+            maxFileCount = effectiveMaxFileCount(),
+        )
+
+    private fun showErrorText(message: String) {
         errorView?.apply {
             text = message
             visibility = View.VISIBLE
         }
     }
 
-    private fun clearError() {
+    private fun hideErrorText() {
         errorView?.apply {
             text = ""
             visibility = View.GONE
@@ -427,11 +469,10 @@ class FileInputElement internal constructor(
     }
 
     override fun validate(): SkyflowValidationError {
-        // Lightweight, UI-facing check; the authoritative, throwing validation runs in uploadFiles.
-        if (isRequired && selectedFiles.isEmpty()) {
-            return "No file selected for '$columnName'"
-        }
-        return ""
+        // Drives getState().isValid. An app-set error wins; otherwise the same client-side rules the
+        // element displays and uploadFiles() enforces (the app-facing report wording, no file name).
+        if (userError.isNotEmpty()) return userError
+        return currentValidationError()?.reportMessage ?: ""
     }
 
     /** Clear the selection and reset the element to its initial state (mirrors [TextField.unmount]). */
@@ -439,7 +480,8 @@ class FileInputElement internal constructor(
         selectedFiles.clear()
         deleteUnreferencedCaptures()
         filesContainer?.removeAllViews()
-        clearError()
+        userError = ""
+        hideErrorText()
         renderFiles()
         emitChange()
     }
