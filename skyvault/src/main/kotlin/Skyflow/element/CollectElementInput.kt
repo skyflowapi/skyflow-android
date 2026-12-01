@@ -8,11 +8,10 @@ import com.Skyflow.collect.elements.validations.ValidationSet
  * `tableName` / `skyflowId` storage that core reads. Constructor shapes are byte-identical to
  * 1.27.0 (primary without `type` for the update interface; secondary with `type` + `altText`).
  *
- * A third constructor describes a **file-collection** field, mirroring iOS's
- * `CollectElementInput(..., type: .FILE_INPUT)`. It takes the skyvault-only [FileElementType] (not the
- * shared [SkyflowElementType]) and stores it in [fileType] rather than the base `type`, so file
- * element types never reach flowvault — which has its own `CollectElementInput` and never sees this
- * constructor. Pass the resulting input to `container.createFileElement(...)`.
+ * A third constructor describes a **file-collection** field. It takes the skyvault-only
+ * [FileElementType] (not the shared [SkyflowElementType]) and stores it in [fileType] rather than the
+ * base `type`, so file element types never reach flowvault — which has its own `CollectElementInput`
+ * and never sees this constructor. Pass the resulting input to `container.createFileElement(...)`.
  */
 class CollectElementInput : BaseCollectElementInput {
     constructor(
@@ -65,11 +64,13 @@ class CollectElementInput : BaseCollectElementInput {
     }
 
     /**
-     * File-collection input. Same class and option names as a text field, as in skyflow-js / iOS;
-     * [type] is [FileElementType.FILE_INPUT] (single) or [FileElementType.MULTI_FILE_INPUT] (multi).
+     * File-collection input. Uses the same class and option names as a text field; [type] is
+     * [FileElementType.FILE_INPUT] (single) or [FileElementType.MULTI_FILE_INPUT] (multi).
      * `inputStyles` styles the picker trigger, `labelStyles` the label and `errorTextStyles` the error
-     * line; `placeholder` is the trigger's prompt before a file is chosen. For a single file, pass
-     * [skyflowID] to attach to an existing record; it is ignored for [FileElementType.MULTI_FILE_INPUT].
+     * line; `placeholder` is the trigger's prompt before a file is chosen. `removeButtonStyles` styles
+     * the per-file ✕ remove button (`null`, the default, keeps the built-in compact ✕). For a single
+     * file, pass [skyflowID] to attach to an existing record; it is ignored for
+     * [FileElementType.MULTI_FILE_INPUT].
      */
     constructor(
         table: String? = null,
@@ -80,7 +81,8 @@ class CollectElementInput : BaseCollectElementInput {
         label: String = "",
         placeholder: String = "",
         type: FileElementType,
-        skyflowID: String? = null
+        skyflowID: String? = null,
+        removeButtonStyles: Styles? = null
     ) : this(
         table,
         column,
@@ -93,6 +95,7 @@ class CollectElementInput : BaseCollectElementInput {
         skyflowID
     ) {
         this.fileType = type
+        this.removeButtonStyles = removeButtonStyles
     }
 
     /**
@@ -101,6 +104,13 @@ class CollectElementInput : BaseCollectElementInput {
      * public surface is untouched.
      */
     internal var fileType: FileElementType? = null
+
+    /**
+     * Optional styling for the per-file ✕ remove button on a file element (set by the file
+     * constructor); `null` keeps the built-in compact ✕. Only `base` is read. skyvault-only, like
+     * [fileType].
+     */
+    internal var removeButtonStyles: Styles? = null
 
     // v1 read aliases onto the neutral base storage (preserve the 1.27.0 internal read surface).
     internal val table: String? get() = tableName

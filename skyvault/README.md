@@ -2266,7 +2266,23 @@ Skyflow.CollectElementInput(
     label: String,                       // optional label shown above the control
     placeholder: String,                 // optional trigger prompt before a file is chosen
     type: Skyflow.FileElementType,       // FILE_INPUT (single) or MULTI_FILE_INPUT (multiple)
-    skyflowID: String                    // optional record id to attach a single file to (ignored for MULTI_FILE_INPUT)
+    skyflowID: String,                   // optional record id to attach a single file to (ignored for MULTI_FILE_INPUT)
+    removeButtonStyles: Skyflow.Styles?  // optional — styles the per-file ✕ remove button (null keeps the built-in compact ✕)
+)
+```
+
+**`removeButtonStyles` — styling the per-file ✕**
+
+Each selected file is listed with a ✕ button that removes it. By default it renders as a compact ✕. Pass a `Skyflow.Styles` (only the `base` state is read) to restyle it — the `base` `Skyflow.Style`'s `textColor` colors the ✕ glyph, and `backgroundColor`, `cornerRadius`, `borderWidth` / `borderColor`, `padding` and `font` style the button. Width, height and margin are not applied, so the button stays compact and never expands to fill the row. Set `backgroundColor` and `borderWidth` explicitly for a transparent, borderless ✕.
+
+```kotlin
+removeButtonStyles = Skyflow.Styles(
+    base = Skyflow.Style(
+        textColor = Color.parseColor("#C92A2A"),   // red ✕
+        backgroundColor = Color.TRANSPARENT,
+        borderWidth = 0,
+        cornerRadius = 0f
+    )
 )
 ```
 

@@ -29,10 +29,10 @@ import java.util.Locale
  * Subclasses the shared [Element] so it mounts like any other element, but it is a `skyvault`-only
  * type (keeps file upload out of flowvault).
  *
- * Security: the boundary is the API, not an iframe. This View holds the picked `content://` Uri(s)
- * internally and exposes **no** public getter for the bytes, Uri or file name — the same model as
- * [TextField]. State/events never carry the file contents. (See the design doc: native Android has
- * no in-app isolation equivalent to the browser iframe; this is encapsulation, not a sandbox.)
+ * Security: the boundary is the API. This View holds the picked `content://` Uri(s) internally and
+ * exposes **no** public getter for the bytes, Uri or file name — the same model as [TextField].
+ * State/events never carry the file contents. Native Android has no in-app isolation primitive, so
+ * this is encapsulation, not a sandbox.
  *
  * UI: one native default layout — a trigger button (styled by [CollectElementInput] `inputStyles`)
  * that opens the picker, the selected files listed below with a per-file remove (✕), and an error
@@ -319,6 +319,8 @@ class FileInputElement internal constructor(
             minWidth = dp(44)
             minimumWidth = dp(44)
             setOnClickListener { removeFileAt(index) }
+            // Opt-in styling: null (the default) keeps the built-in compact ✕.
+            fileInput.removeButtonStyles?.base?.let { applyRemoveButtonStyle(this, it) }
         }
         row.addView(info)
         row.addView(remove)
@@ -355,6 +357,26 @@ class FileInputElement internal constructor(
     private fun applyTextStyle(view: TextView, style: Style) {
         view.setTextColor(style.textColor)
         applyFont(view, style)
+    }
+
+    /**
+     * Apply the host-supplied [Style] (`removeButtonStyles.base`) to a per-file ✕ remove button.
+     * Styles the ✕ colour (`textColor`), background, corner radius, border, padding and font; the
+     * compact row layout and the 44dp touch target are preserved (width/height/margin are not applied
+     * here, so the button never expands to fill the row). Pass `backgroundColor`/`borderWidth` on the
+     * [Style] to override the defaults (white fill, 2px border) — e.g. transparent with no border.
+     */
+    private fun applyRemoveButtonStyle(button: Button, style: Style) {
+        button.setTextColor(style.textColor)
+        button.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(style.backgroundColor)
+            cornerRadius = style.cornerRadius
+            setStroke(style.borderWidth, style.borderColor)
+        }
+        val pad = style.padding
+        button.setPadding(pad.left, pad.top, pad.right, pad.bottom)
+        applyFont(button, style)
     }
 
     private fun applyFont(view: TextView, style: Style) {
