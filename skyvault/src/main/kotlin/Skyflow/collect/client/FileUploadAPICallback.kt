@@ -69,6 +69,11 @@ internal class FileUploadAPICallback(
         readTimeout(0, TimeUnit.MILLISECONDS)
         val timeout = uploadOptions?.timeoutMs ?: 0L
         if (timeout > 0L) callTimeout(timeout, TimeUnit.MILLISECONDS)
+        // Pin uploads to HTTP/1.1. Streaming a multi-MB multipart body over HTTP/2 can be reset by an
+        // intermediary mid-upload ("stream was reset: PROTOCOL_ERROR"); HTTP/1.1 has no stream
+        // multiplexing so that failure mode cannot arise, and multiplexing gains nothing for a single
+        // large upload request.
+        protocols(listOf(Protocol.HTTP_1_1))
     }.build()
     private val tag = FileUploadAPICallback::class.qualifiedName
 
