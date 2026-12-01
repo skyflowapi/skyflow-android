@@ -9,12 +9,9 @@ import Skyflow.core.file.SelectedFile
 import Skyflow.utils.Utils
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ExecutorService
@@ -22,7 +19,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * One file element paired with the exact files selected on it at `uploadFiles(...)` entry. The
@@ -55,20 +51,16 @@ internal class FileUploadAPICallback(
     private val metaData: JSONObject?,
     private val callback: Callback,
     private val logLevel: LogLevel,
-    private val uploadOptions: FileUploadOptions? = null,
 ) : Callback {
 
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder().apply {
         // File bodies can be large (up to the 32 MB single-file cap) and a slow network can take well
         // over OkHttp's default 10s socket timeouts to stream them, which would fail an otherwise fine
         // upload. Disable the per-operation write/read caps (0 = no timeout) and keep only a modest
-        // connect timeout; a caller that wants a hard overall limit sets FileUploadOptions.timeoutMs,
-        // applied below as callTimeout.
+        // connect timeout.
         connectTimeout(30, TimeUnit.SECONDS)
         writeTimeout(0, TimeUnit.MILLISECONDS)
         readTimeout(0, TimeUnit.MILLISECONDS)
-        val timeout = uploadOptions?.timeoutMs ?: 0L
-        if (timeout > 0L) callTimeout(timeout, TimeUnit.MILLISECONDS)
         // Pin uploads to HTTP/1.1. Streaming a multi-MB multipart body over HTTP/2 can be reset by an
         // intermediary mid-upload ("stream was reset: PROTOCOL_ERROR"); HTTP/1.1 has no stream
         // multiplexing so that failure mode cannot arise, and multiplexing gains nothing for a single
@@ -77,9 +69,9 @@ internal class FileUploadAPICallback(
     }.build()
     private val tag = FileUploadAPICallback::class.qualifiedName
 
-    // Prepares each file (EXIF strip = a 32 MB copy + rewrite) off the thread that delivers the token
-    // — that thread is the caller's (often the UI thread) for a cached/synchronous token, so doing the
-    // copy there would freeze the UI / ANR. Bounded so several large files don't copy all at once.
+    // Builds each file's request and enqueues it off the thread that delivers the token — that thread
+    // is the caller's (often the UI thread) for a cached/synchronous token, so the enqueue is kept off
+    // it. Bounded so a large selection doesn't spawn an unbounded number of threads at once.
     private val prepExecutor: ExecutorService = Executors.newFixedThreadPool(3) { r ->
         Thread(r, "skyflow-file-upload").apply { isDaemon = true }
     }
@@ -96,13 +88,6 @@ internal class FileUploadAPICallback(
     private val callLock = Any()
     private val activeCalls = mutableListOf<Call>()
     @Volatile private var cancelled = false
-
-    // Progress: cumulative bytes written vs the total selected size across all files. progressLock
-    // keeps the increment and the listener call together so concurrent uploads can't deliver
-    // out-of-order (going backwards) or re-entrant progress.
-    private val bytesUploaded = AtomicLong(0L)
-    private var totalBytes: Long = 0L
-    private val progressLock = Any()
 
     // Flips once finish() has run, so the owner can prune completed uploads from its active list.
     @Volatile private var done = false
@@ -123,7 +108,6 @@ internal class FileUploadAPICallback(
         // mixed direct-upload and insert-then-upload paths, each file gets a stable input index, and
         // a selection change during the token fetch can't resize or desync these arrays.
         val totalFiles = selections.sumOf { it.files.size }
-        totalBytes = selections.sumOf { sel -> sel.files.sumOf { maxOf(0L, it.sizeBytes) } }
         slots = arrayOfNulls(totalFiles)
         slotIsError = BooleanArray(totalFiles)
         if (totalFiles == 0) {
@@ -266,21 +250,9 @@ internal class FileUploadAPICallback(
             return
         }
 
-        // stripImageMetadata: rewrite the photo to a temp cache file with EXIF removed and upload from
-        // there. When the file IS a strippable image but the strip fails, fail that file rather than
-        // silently uploading the original with its location data intact (fail-closed). Non-images
-        // stream straight from the Uri as before.
-        val mustStrip = element.collectOptions.stripImageMetadata && ImageMetadataStripper.shouldStrip(file)
-        val tempFile = if (mustStrip) ImageMetadataStripper.stripToTempFile(element.context, file) else null
-        if (mustStrip && tempFile == null) {
-            recordError(index, file.name, 400, "Could not remove image metadata before upload.")
-            return
-        }
-
         val request = try {
-            buildUploadRequest(element, file, skyflowIdOverride, tempFile)
+            buildUploadRequest(element, file, skyflowIdOverride)
         } catch (e: Exception) {
-            tempFile?.delete()
             recordError(index, file.name, 400, messageOf(e))
             return
         }
@@ -288,12 +260,10 @@ internal class FileUploadAPICallback(
         registerCall(call)
         call.enqueue(object : okhttp3.Callback {
             override fun onFailure(call: Call, e: IOException) {
-                tempFile?.delete()
                 recordError(index, file.name, 500, e.message ?: "network error")
             }
 
             override fun onResponse(call: Call, response: Response) {
-                tempFile?.delete()
                 handleUploadResponse(response, element, file, index)
             }
         })
@@ -303,7 +273,6 @@ internal class FileUploadAPICallback(
         element: FileInputElement,
         file: SelectedFile,
         skyflowIdOverride: String?,
-        strippedFile: File?,
     ): Request {
         val url = "$vaultBase/v2/vaults/${apiClient.vaultId}/files/upload"
 
@@ -313,15 +282,10 @@ internal class FileUploadAPICallback(
             if (element.collectOptions.preserveFileName) FileUploadValidator.sanitizeFileName(file.name)
             else "${UUID.randomUUID()}" + if (file.extension.isNotEmpty()) ".${file.extension}" else ""
 
-        // Stream from the EXIF-stripped temp file when present, otherwise straight from the Uri.
-        val baseBody: RequestBody = strippedFile?.asRequestBody(file.mimeType?.toMediaTypeOrNull())
-            ?: FileUploadRequestBody(
-                element.context.contentResolver, file.uri, file.mimeType, file.sizeBytes
-            )
-        // Count bytes for progress only when a listener is registered.
-        val fileBody: RequestBody =
-            if (uploadOptions?.progressListener != null) CountingRequestBody(baseBody) { reportProgress(it) }
-            else baseBody
+        // Stream the file bytes straight from the content:// Uri — nothing is buffered to disk.
+        val fileBody: RequestBody = FileUploadRequestBody(
+            element.context.contentResolver, file.uri, file.mimeType, file.sizeBytes
+        )
 
         val bodyBuilder = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
@@ -428,7 +392,7 @@ internal class FileUploadAPICallback(
         }
     }
 
-    // --- Cancellation & progress ---
+    // --- Cancellation ---
 
     /** Track an enqueued call so [cancel] can stop it; cancel it immediately if already cancelled. */
     private fun registerCall(call: Call) {
@@ -447,15 +411,6 @@ internal class FileUploadAPICallback(
         // and resolves its file as a cancellation error, keeping the completion latch exact. Dropping
         // them would leave those files unresolved and hang the callback.
         prepExecutor.shutdown()
-    }
-
-    private fun reportProgress(byteCount: Long) {
-        val listener = uploadOptions?.progressListener ?: return
-        // Hold the lock across the increment and the callback so parallel uploads deliver monotonic,
-        // non-reentrant progress (the atomic alone keeps the counter right, not the call ordering).
-        synchronized(progressLock) {
-            listener.onProgress(bytesUploaded.addAndGet(byteCount), totalBytes)
-        }
     }
 
     private fun errorJson(fileName: String, code: Int, description: String): JSONObject =

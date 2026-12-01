@@ -65,7 +65,6 @@ fun Container<CollectContainer>.uploadFiles(callback: Callback) {
 fun Container<CollectContainer>.uploadFiles(
     metaData: JSONObject?,
     callback: Callback,
-    uploadOptions: FileUploadOptions? = null,
 ) {
     try {
         Utils.checkVaultDetails(client.configuration)
@@ -90,15 +89,10 @@ fun Container<CollectContainer>.uploadFiles(
                 return
             }
         }
-        (this.client as Client).apiClient.uploadFiles(this, selections, metaData, callback, uploadOptions)
+        (this.client as Client).apiClient.uploadFiles(this, selections, metaData, callback)
     } catch (e: Exception) {
         callback.onFailure(Utils.constructErrorResponse(e))
     }
-}
-
-/** Upload with [FileUploadOptions] (timeout / progress) and no per-record metadata. */
-fun Container<CollectContainer>.uploadFiles(callback: Callback, uploadOptions: FileUploadOptions) {
-    uploadFiles(metaData = null, callback = callback, uploadOptions = uploadOptions)
 }
 
 /**
