@@ -8,7 +8,7 @@ Skyflow's Android SDKs let you securely collect, tokenize, and reveal sensitive 
 
 | SDK | Vault type | Install (Gradle) | Guide |
 |-----|------------|------------------|-------|
-| **skyflow-android-sdk** | PDB vault (v1 API) | `com.skyflowapi.android:skyflow-android-sdk:1.27.0` | [skyvault/README.md](skyvault/README.md) |
+| **skyflow-android-sdk** | PDB vault (v1 API) | `com.skyflowapi.android:skyflow-android-sdk:1.28.0` | [skyvault/README.md](skyvault/README.md) |
 | **skyflow-flowvault-android-sdk** | Flow vault (v2 API) | `com.skyflowapi.android:skyflow-flowvault-android-sdk:1.0.0` | [flowvault/README.md](flowvault/README.md) |
 
 If you are an existing Skyflow Android customer, stay on **skyflow-android-sdk** — it is fully backward compatible. **skyflow-flowvault-android-sdk** is a separate SDK (versioned from `1.0.0`) for Flow vaults, built on the v2 API. Both share the `Skyflow` package, so add whichever matches your vault.
@@ -26,7 +26,7 @@ Both SDKs are published to GitHub Packages. First configure your GitHub Personal
 **PDB vault (v1 API)**
 
 ```groovy
-implementation 'com.skyflowapi.android:skyflow-android-sdk:1.27.0'
+implementation 'com.skyflowapi.android:skyflow-android-sdk:1.28.0'
 ```
 
 **Flow vault (v2 API)**
