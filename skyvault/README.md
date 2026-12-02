@@ -2291,9 +2291,9 @@ removeButtonStyles = Skyflow.Styles(
 | Value | Meaning |
 | --- | --- |
 | `FILE_INPUT` | A single file. The per-file size cap is fixed at 32 MB by the server. |
-| `MULTI_FILE_INPUT` | Multiple files, up to `maxFileCount` (default 4), each up to `maxFileSize`. |
+| `MULTI_FILE_INPUT` | Multiple files, up to `maxFileCount` (default 4), each up to `maxFileSize` (default 32 MB). |
 
-**Layout.** There is one native layout — a trigger button that opens the picker, the selected files listed below with a per-file remove (✕), and an error line. A single element replaces its one file; a multi element appends up to its max. Style the trigger with `inputStyles`, the label with `labelStyles` and the error line with `errorTextStyles`, as on a text field. Apps that want their own trigger call `openPicker()` (see Step 3).
+**Layout.** There is one native layout — a trigger button that opens the picker, the selected files listed below with a per-file remove (✕), and an error line. A single element replaces its one file; a multi element adds every picked file to its list. Style the trigger with `inputStyles`, the label with `labelStyles` and the error line with `errorTextStyles`, as on a text field. Apps that want their own trigger call `openPicker()` (see Step 3).
 
 ```kotlin
 val input = Skyflow.CollectElementInput(
@@ -2322,7 +2322,7 @@ Skyflow.CollectElementOptions(
     blockEmptyFiles: Boolean,          // reject a 0-byte file (default false)
     preserveFileName: Boolean,         // true (default) keeps the original name (rejected if it has characters outside A-Za-z0-9 ! - _ . * ( )); false sends a generated UUID name (keeps PII in the name out of the vault)
     returnFileMetadata: Boolean,       // ask the server to return fileName / fileSize / fileType on success (default false)
-    maxFileSize: Long,                 // per-file byte cap — MULTI_FILE_INPUT only (single is fixed at 32 MB)
+    maxFileSize: Long,                 // per-file byte cap — MULTI_FILE_INPUT only (default 32 MB; single is fixed at 32 MB)
     maxFileCount: Int,                 // max files for one MULTI_FILE_INPUT upload (default 4)
     sources: Array<Skyflow.FileSource> // which pickers to offer (default [FILES, PHOTOS])
 )
@@ -2331,6 +2331,10 @@ Skyflow.CollectElementOptions(
 With `preserveFileName = true` (the default) the original name is uploaded, so it must contain only `A-Za-z0-9 ! - _ . * ( )` — a name with any other character (for example a space, as in `my photo.jpg`) is **rejected** up front. With `preserveFileName = false` a generated UUID name is sent instead, so the original name isn't checked.
 
 `allowedFileType` accepts file extensions (`".pdf"`), exact MIME types (`"application/pdf"`) and MIME wildcards (`"image/*"`), matched case-insensitively. Extension entries match the file's extension; MIME and wildcard entries match its resolved content type.
+
+The SDK always rejects `.zip`, `.exe`, `.rar`, `.deb`, and `.apk` files, even when `allowedFileType` lists them or is `null`.
+
+**Validation on the element.** Like a text field, the element checks its selection each time a file is picked, replaced, or removed. It shows the first problem on its error line. A multi selection with more than `maxFileCount` files isn't trimmed: it shows a count error until the user removes files. To show your own message instead, call `fileElement.setError("...")`. Call `fileElement.resetError()` to return to the validation message (see [UI Error for Collect Elements](#ui-error-for-collect-elements)).
 
 **`sources` — `Skyflow.FileSource`**
 
@@ -2397,6 +2401,24 @@ container.uploadFiles(metaData, object : Skyflow.Callback {
 
 All file elements are re-validated first (type, size, count, empty); the call fails fast, with no network request, if any required element is empty or any file is invalid.
 
+On a validation failure, `onFailure` receives the first problem as a `400` error whose `description` never contains a file name:
+
+```json
+{ "errors": [ { "error": { "code": 400, "description": "Invalid File Type.", "type": "400" } } ] }
+```
+
+| Problem | `description` |
+| --- | --- |
+| Required element has no file | `No File Selected` |
+| Blocked type, or type not in `allowedFileType` | `Invalid File Type.` |
+| Single file over 32 MB, or empty file with `blockEmptyFiles = true` | `Invalid File Size` |
+| Name has characters outside `A-Za-z0-9 ! - _ . * ( )` (with `preserveFileName = true`) | `Invalid File Name. Only alphanumeric characters and !-_.*() are allowed.` |
+| More than `maxFileCount` files | `You can upload up to <maxFileCount> files. Remove file(s) to add more` |
+| More than `maxFileCount` files, and at least one over `maxFileSize` | `You can upload up to <maxFileCount> files, each under <maxFileSize> MB` |
+| A multi file over `maxFileSize` | `File exceeds the <maxFileSize> MB size limit. Choose a smaller file` |
+
+The message on the element matches the `description`, except that when more than one file is too large it names those files.
+
 ### Cancel an in-flight upload
 
 Call `container.cancelFileUploads()` to stop an upload that is still running:
@@ -2415,6 +2437,16 @@ The response keeps the **input order** of the files. Outcomes:
 | Every file uploaded | `onSuccess` | `{ "fileUploadResponse": [ ... ] }` |
 | Every file failed | `onFailure` | `{ "errorResponse": [ ... ] }` |
 | Some succeeded, some failed | `onFailure` | `{ "fileUploadResponse": [ ... ], "errorResponse": [ ... ] }` |
+
+Each success entry carries the `skyflow_id` of the record the file was uploaded to. With `returnFileMetadata = true`, it also carries the `fileMetadata` object the server returns:
+
+```json
+{
+  "fileUploadResponse": [
+    { "skyflow_id": "<SKYFLOW_ID>", "fileMetadata": { ... } }
+  ]
+}
+```
 
 Each error entry carries its `fileName`, `code` and `description`.
 
