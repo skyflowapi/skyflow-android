@@ -2266,7 +2266,23 @@ Skyflow.CollectElementInput(
     label: String,                       // optional label shown above the control
     placeholder: String,                 // optional trigger prompt before a file is chosen
     type: Skyflow.FileElementType,       // FILE_INPUT (single) or MULTI_FILE_INPUT (multiple)
-    skyflowID: String                    // optional record id to attach a single file to (ignored for MULTI_FILE_INPUT)
+    skyflowID: String,                   // optional record id to attach a single file to (ignored for MULTI_FILE_INPUT)
+    removeButtonStyles: Skyflow.Styles?  // optional — styles the per-file ✕ remove button (null keeps the built-in compact ✕)
+)
+```
+
+**`removeButtonStyles` — styling the per-file ✕**
+
+Each selected file is listed with a ✕ button that removes it. By default it renders as a compact ✕. Pass a `Skyflow.Styles` (only the `base` state is read) to restyle it — the `base` `Skyflow.Style`'s `textColor` colors the ✕ glyph, and `backgroundColor`, `cornerRadius`, `borderWidth` / `borderColor`, `padding` and `font` style the button. Width, height and margin are not applied, so the button stays compact and never expands to fill the row. Set `backgroundColor` and `borderWidth` explicitly for a transparent, borderless ✕.
+
+```kotlin
+removeButtonStyles = Skyflow.Styles(
+    base = Skyflow.Style(
+        textColor = Color.parseColor("#C92A2A"),   // red ✕
+        backgroundColor = Color.TRANSPARENT,
+        borderWidth = 0,
+        cornerRadius = 0f
+    )
 )
 ```
 
@@ -2277,7 +2293,7 @@ Skyflow.CollectElementInput(
 | `FILE_INPUT` | A single file. The per-file size cap is fixed at 32 MB by the server. |
 | `MULTI_FILE_INPUT` | Multiple files, up to `maxFileCount` (default 4), each up to `maxFileSize` (default 32 MB). |
 
-**Layout.** There is one native layout — a trigger button that opens the picker, the selected files listed below with a per-file remove (✕), and an error line. A single element replaces its one file; a multi element appends up to its max. Style the trigger with `inputStyles`, the label with `labelStyles` and the error line with `errorTextStyles`, as on a text field. Apps that want their own trigger call `openPicker()` (see Step 3).
+**Layout.** There is one native layout — a trigger button that opens the picker, the selected files listed below with a per-file remove (✕), and an error line. A single element replaces its one file; a multi element adds every picked file to its list. Style the trigger with `inputStyles`, the label with `labelStyles` and the error line with `errorTextStyles`, as on a text field. Apps that want their own trigger call `openPicker()` (see Step 3).
 
 ```kotlin
 val input = Skyflow.CollectElementInput(
@@ -2317,6 +2333,8 @@ With `preserveFileName = true` (the default) the original name is uploaded, so i
 `allowedFileType` accepts file extensions (`".pdf"`), exact MIME types (`"application/pdf"`) and MIME wildcards (`"image/*"`), matched case-insensitively. Extension entries match the file's extension; MIME and wildcard entries match its resolved content type.
 
 The SDK always rejects `.zip`, `.exe`, `.rar`, `.deb`, and `.apk` files, even when `allowedFileType` lists them or is `null`.
+
+**Validation on the element.** Like a text field, the element checks its selection each time a file is picked, replaced, or removed. It shows the first problem on its error line. A multi selection with more than `maxFileCount` files isn't trimmed: it shows a count error until the user removes files. To show your own message instead, call `fileElement.setError("...")`. Call `fileElement.resetError()` to return to the validation message (see [UI Error for Collect Elements](#ui-error-for-collect-elements)).
 
 **`sources` — `Skyflow.FileSource`**
 
@@ -2382,6 +2400,24 @@ container.uploadFiles(metaData, object : Skyflow.Callback {
 ```
 
 All file elements are re-validated first (type, size, count, empty); the call fails fast, with no network request, if any required element is empty or any file is invalid.
+
+On a validation failure, `onFailure` receives the first problem as a `400` error whose `description` never contains a file name:
+
+```json
+{ "errors": [ { "error": { "code": 400, "description": "Invalid File Type.", "type": "400" } } ] }
+```
+
+| Problem | `description` |
+| --- | --- |
+| Required element has no file | `No File Selected` |
+| Blocked type, or type not in `allowedFileType` | `Invalid File Type.` |
+| Single file over 32 MB, or empty file with `blockEmptyFiles = true` | `Invalid File Size` |
+| Name has characters outside `A-Za-z0-9 ! - _ . * ( )` (with `preserveFileName = true`) | `Invalid File Name. Only alphanumeric characters and !-_.*() are allowed.` |
+| More than `maxFileCount` files | `You can upload up to <maxFileCount> files. Remove file(s) to add more` |
+| More than `maxFileCount` files, and at least one over `maxFileSize` | `You can upload up to <maxFileCount> files, each under <maxFileSize> MB` |
+| A multi file over `maxFileSize` | `File exceeds the <maxFileSize> MB size limit. Choose a smaller file` |
+
+The message on the element matches the `description`, except that when more than one file is too large it names those files.
 
 ### Cancel an in-flight upload
 
