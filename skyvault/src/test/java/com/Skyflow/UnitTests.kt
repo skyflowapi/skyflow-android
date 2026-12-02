@@ -16,6 +16,7 @@ import android.app.Activity
 import android.os.Build
 import android.view.ViewGroup
 import android.widget.CheckBox
+import Skyflow.SdkInfo
 import com.skyflow_android.BuildConfig
 import com.skyflow_android.R
 import io.mockk.MockKAnnotations
@@ -1862,10 +1863,12 @@ class UnitTests {
 
     @Test
     fun testSkyvaultRendersItsSdkVersionInErrors() {
-        // skyvault: SdkInfo.version defaults to 1.27.0 — errors must match the 1.27.0 baseline prefix.
+        // skyvault stamps SdkInfo from its BuildConfig at init(); simulate that here so the check
+        // tracks the shipped version instead of a hardcoded one that breaks on every bump.
+        SdkInfo.version = BuildConfig.SDK_VERSION
         val msg = SkyflowError(SkyflowErrorCode.EMPTY_VAULT_URL).getErrorMessage()
         Assert.assertFalse(msg.contains("__SKYFLOW_SDK_ID__"))
-        Assert.assertTrue(msg.startsWith("Android SDK v1.27.0"))
+        Assert.assertTrue(msg.startsWith("Android SDK v${BuildConfig.SDK_VERSION}"))
     }
 
     @Test
