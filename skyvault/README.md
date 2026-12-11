@@ -159,6 +159,8 @@ class DemoTokenProvider: Skyflow.TokenProvider {
 }
 ```
 
+NOTE: This example calls a token server on your development computer over HTTP. `10.0.2.2` is the Android emulator's address for your computer's `localhost`. From Android 9 (API level 28), Android blocks cleartext HTTP by default, and the SDK doesn't change your app's cleartext setting. To use HTTP during development, allow cleartext traffic for that host in your app's [network security configuration](https://developer.android.com/privacy-and-security/security-config). In production, serve your token endpoint over HTTPS.
+
 NOTE: You should pass access token as `String` value in the success callback of getBearerToken.
 
 For `logLevel` parameter, there are 4 accepted values in Skyflow.LogLevel
