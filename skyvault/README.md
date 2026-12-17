@@ -161,6 +161,8 @@ class DemoTokenProvider: Skyflow.TokenProvider {
 
 NOTE: You should pass access token as `String` value in the success callback of getBearerToken.
 
+If the token isn't a valid, unexpired JWT, the SDK doesn't send the request. It returns an `INVALID_BEARER_TOKEN` error through the operation's `onFailure` callback.
+
 For `logLevel` parameter, there are 4 accepted values in Skyflow.LogLevel
 
 - `DEBUG`
@@ -384,6 +386,8 @@ Finally, the `type` field takes a Skyflow ElementType. Each type applies the app
 - `PIN`
 
 The `INPUT_FIELD` type is a custom UI element without any built-in validations. See the section on [`validations`](#validations) for more information on validations.
+
+Collect elements hold sensitive data, so on Android 8.0 (API level 26) and later they ask the keyboard not to learn what users type. `CARDHOLDER_NAME` and `INPUT_FIELD` elements also turn off keyboard suggestions and autofill. Other element types, such as `CARD_NUMBER` and `CVV`, still support autofill.
 
 Along with `CollectElementInput` you can define other options in the `CollectElementOptions` object which is described below.
 
@@ -2832,7 +2836,7 @@ Skyflow.RevealElementOptions(
 
 - `translation`: A hashmap of key/value pairs, where the key is a character that appears in `format` and the value is a regex pattern of acceptable inputs for that character. Each key can only appear once. Defaults to `hashmapOf('X' to "[0-9]")`.
 
-`enableCopy`: Indicates whether to enable the copy icon in reveal elements to copy text to clipboard.
+`enableCopy`: Indicates whether to enable the copy icon in reveal elements to copy text to clipboard. When `enableCopy` is `false`, users also can't long-press the revealed value to select and copy it.
 
 Reveal Element Options examples:
 
