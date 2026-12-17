@@ -265,7 +265,9 @@ public class Utils {
             val formatRegex = label.options.formatRegex
             val replaceText = label.options.replaceText
 
-            label.placeholder.setTextIsSelectable(true)
+            // Only allow long-press selection (and therefore system copy) of the revealed value when
+            // the integrator opted into copy; otherwise enableCopy = false could be bypassed.
+            label.placeholder.setTextIsSelectable(label.options.enableCopy)
             label.enableCopy(value)
 
             val format = label.options.format
