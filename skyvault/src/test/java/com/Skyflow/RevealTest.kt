@@ -987,6 +987,7 @@ class RevealTest {
         Assert.assertNull(inputField.placeholder.compoundDrawablesRelative[2])
         Utils.setValueForLabel(inputField, "1234")
         Assert.assertNotNull(inputField.placeholder.compoundDrawablesRelative[2])
+        Assert.assertTrue(inputField.placeholder.isTextSelectable)
         Assert.assertEquals("1234", inputField.getValue())
         Assert.assertEquals("(12)-34", inputField.placeholder.text.toString())
     }
@@ -1001,6 +1002,8 @@ class RevealTest {
         Assert.assertNull(inputField.placeholder.compoundDrawablesRelative[2])
         Utils.setValueForLabel(inputField, "1234")
         Assert.assertNull(inputField.placeholder.compoundDrawablesRelative[2])
+        // Long-press selection must stay off so the revealed value can't reach the clipboard.
+        Assert.assertFalse(inputField.placeholder.isTextSelectable)
         Assert.assertEquals("1234", inputField.getValue())
         Assert.assertEquals("(12)-34", inputField.placeholder.text.toString())
     }
