@@ -12,7 +12,10 @@ import Skyflow.utils.EventName
 import Skyflow.utils.Utils
 import android.app.Activity
 import android.graphics.Color
+import android.text.InputType
+import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import com.skyflow_android.R
 import okhttp3.OkHttpClient
 import org.junit.Before
@@ -1506,6 +1509,51 @@ class CollectTest {
 
         Assert.assertEquals(pin.actualValue, "1234")
         pin.clearValue()
+    }
+
+    @Test
+    fun testTextCollectFieldsDisableSuggestionsAutofillAndKeyboardLearning() {
+        val container = skyflow.container(ContainerType.COLLECT)
+        for (type in listOf(SkyflowElementType.CARDHOLDER_NAME, SkyflowElementType.INPUT_FIELD)) {
+            val collectInput = CollectElementInput("cards", "field", type)
+            val field = container.create(activity, collectInput) as TextField
+            val inputType = field.inputField.inputType
+            Assert.assertEquals(InputType.TYPE_CLASS_TEXT, inputType and InputType.TYPE_MASK_CLASS)
+            Assert.assertTrue(inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0)
+            Assert.assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO, field.inputField.importantForAutofill)
+            Assert.assertTrue(field.inputField.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+        }
+    }
+
+    @Test
+    fun testNumericCollectFieldsKeepTypeAndAutofillButDisableKeyboardLearning() {
+        val container = skyflow.container(ContainerType.COLLECT)
+        val collectInput = CollectElementInput("cards", "card_number", SkyflowElementType.CARD_NUMBER)
+        val cardNumber = container.create(activity, collectInput) as TextField
+        Assert.assertEquals(InputType.TYPE_CLASS_NUMBER, cardNumber.inputField.inputType)
+        Assert.assertNotEquals(View.IMPORTANT_FOR_AUTOFILL_NO, cardNumber.inputField.importantForAutofill)
+        Assert.assertTrue(cardNumber.inputField.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+    }
+
+    @Test
+    fun testMalformedBearerTokenFailsInsteadOfCrashing() {
+        var captured: Callback? = null
+        val provider = object : TokenProvider {
+            override fun getBearerToken(callback: Callback) { captured = callback }
+        }
+        val apiClient = APIClient("78789", "https://vaulturl.com", provider, LogLevel.ERROR)
+        var failure: Any? = null
+        apiClient.getAccessToken(object : Callback {
+            override fun onSuccess(responseBody: Any) {}
+            override fun onFailure(exception: Any) { failure = exception }
+        })
+        // Deliver the token after getAccessToken returned, as an async provider would.
+        captured!!.onSuccess("opaque-not-a-jwt")
+        Assert.assertTrue(failure is SkyflowInternalError)
+        Assert.assertEquals(
+            SkyflowErrorCode.INVALID_BEARER_TOKEN.code,
+            (failure as SkyflowInternalError).getErrorcode()
+        )
     }
 
     @Test
