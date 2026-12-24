@@ -237,7 +237,7 @@ val upsertColumn = JSONObject()
 upsertColumn.put("table", "cards")
 upsertColumn.put("column", "card_number")
 upsertArray.put(upsertColumn)
-val insertOptions = Skyflow.InsertOptions(tokens= false,upsert= upsertArray) /*indicates whether or not tokens should be returned for the inserted data. Defaults to 'true'*/
+val insertOptions = Skyflow.InsertOptions(tokens= true,upsert= upsertArray) /*indicates whether or not tokens should be returned for the inserted data. Defaults to 'true'*/
 val insertCallback = InsertCallback()    //Custom callback - implementation of Skyflow.Callback
 val records = JSONObject()
 val recordsArray = JSONArray()
@@ -266,6 +266,8 @@ skyflowClient.insert(records = records, options = insertOptions, callback = inse
   ]
 }
 ```
+
+When an upsert updates an existing record, the response contains tokens only for the columns you sent. To get tokens for the record's other columns, send those columns in the upsert. You can also fetch the tokens from your backend with a service account that has the required permissions.
 
 ## Using Skyflow Elements to collect data
 
@@ -788,7 +790,7 @@ When the form is ready to submit, call the `collect(options?)` method on the con
 
 - `tokens`: indicates whether tokens for the collected data should be returned or not. Defaults to 'true'
 - `additionalFields`: Non-PCI elements data to update or insert into the vault which should be in the records object format.
-- `upsert`: To support upsert operations while collecting data from Skyflow elements, pass the table and column marked as unique in the table.
+- `upsert`: To support upsert operations while collecting data from Skyflow elements, pass the table and column marked as unique in the table. When an upsert updates an existing record, the response contains tokens only for the columns you sent. To get tokens for the record's other columns, send those columns in the upsert. You can also fetch the tokens from your backend with a service account that has the required permissions.
 
 ```kt
 // Non-PCI records with skyflowID for update
@@ -1448,7 +1450,7 @@ When the form is ready to be submitted, call the `collect(options: Skyflow.Colle
 `Skyflow.CollectOptions` takes three optional fields
 - `tokens`: indicates whether tokens for the collected data should be returned or not. Defaults to 'true'
 - `additionalFields`: Non-PCI elements data to be inserted into the vault which should be in the `records` object format as described in the above [Inserting data into vault](#Inserting-data-into-the-vault) section.
-- `upsert`: To support upsert operations, the table containing the data and a column marked as unique in that table.
+- `upsert`: To support upsert operations, pass the table containing the data and a column marked as unique in that table. When an upsert updates an existing record, the response contains tokens only for the columns you sent. To get tokens for the record's other columns, send those columns in the upsert. You can also fetch the tokens from your backend with a service account that has the required permissions.
 
 ```kotlin
 // NON-PCI fields object creation
@@ -1722,7 +1724,7 @@ The options parameter takes a `Skyflow.CollectOptions` object as shown below:
 
 - `tokens`: Whether or not tokens for the collected data are returned. Defaults to 'true'
 - `additionalFields`: Non-PCI elements data to insert into the vault, specified in the records object format.
-- `upsert`: To support upsert operations, the table containing the data and a column marked as unique in that table.
+- `upsert`: To support upsert operations, pass the table containing the data and a column marked as unique in that table. When an upsert updates an existing record, the response contains tokens only for the columns you sent. To get tokens for the record's other columns, send those columns in the upsert. You can also fetch the tokens from your backend with a service account that has the required permissions.
 
 ```kt
 // Non-PCI records with skyflowID for update
