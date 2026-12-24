@@ -63,18 +63,15 @@ internal class CollectAPICallback(
         val recordsArray = JSONArray()
         val responseObject = JSONObject()
         if (this.options.tokens) {
-            for (i in responseJson.length() / 2 until responseJson.length()) {
-                val skyflowIDsObject =
-                    JSONObject(responseJson[i - (responseJson.length() - responseJson.length() / 2)].toString())
-                val skyflowIDs = skyflowIDsObject.getJSONArray("records")
-                val skyflowID = JSONObject(skyflowIDs[0].toString()).get("skyflow_id")
-                val record = JSONObject(responseJson[i].toString())
-                val inputRecord = inputRecords.get(i - responseJson.length() / 2) as JSONObject
-                record.put("table", inputRecord["table"])
-                val fields = JSONObject(record.get("fields").toString())
-                fields.put("skyflow_id", skyflowID)
-                record.put("fields", fields)
-                recordsArray.put(record)
+            for (i in 0 until responseJson.length()) {
+                val inputRecord = inputRecords.get(i) as JSONObject
+                val insertedRecord =
+                    responseJson.getJSONObject(i).getJSONArray("records").getJSONObject(0)
+                val fields = insertedRecord.optJSONObject("tokens") ?: JSONObject()
+                fields.put("skyflow_id", insertedRecord.get("skyflow_id"))
+                recordsArray.put(
+                    JSONObject().put("table", inputRecord["table"]).put("fields", fields)
+                )
             }
         } else {
             for (i in 0 until responseJson.length()) {
