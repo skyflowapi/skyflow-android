@@ -104,7 +104,7 @@ class ErrorDeliveryTest {
     /**
      * A TokenProvider that returns an opaque (non-JWT) token makes JWTUtils throw. In the base flow
      * that throw lands on the token-provider callback (outside getAccessToken's try) and would crash;
-     * FlowDBAPIClient.isValidToken now swallows it so the app gets a typed INVALID_BEARER_TOKEN.
+     * BaseApiClient.isValidToken now swallows it so the app gets a typed INVALID_BEARER_TOKEN.
      */
     @Test
     fun `JWT opaque bearer token yields INVALID_BEARER_TOKEN instead of crashing`() {

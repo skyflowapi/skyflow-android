@@ -20,11 +20,17 @@ internal abstract class BaseApiClient(
 ) {
     protected val tag: String? = this::class.qualifiedName
 
-    // `protected open` so a product can harden it (see FlowDBAPIClient). The legacy client does NOT
-    // override it, so skyvault keeps the exact 1.27.0 behavior (JWTUtils may throw on a malformed
-    // token). This change is additive — no behavior change for existing callers.
+    // A malformed/opaque bearer token (no dots, or no `exp` claim) makes JWTUtils throw. When the
+    // token comes back from the TokenProvider, that throw happens on the provider's callback —
+    // outside getAccessToken's try — and would crash the host app. Treat any such token as invalid
+    // so getAccessToken reports a typed INVALID_BEARER_TOKEN through onFailure instead.
     protected open fun isValidToken(token: String?): Boolean {
-        return if (token != "") !JWTUtils.isExpired(token!!) else false
+        if (token.isNullOrEmpty()) return false
+        return try {
+            !JWTUtils.isExpired(token)
+        } catch (e: Exception) {
+            false
+        }
     }
 
     fun getAccessToken(callback: Callback) {

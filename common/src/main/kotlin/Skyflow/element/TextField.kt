@@ -31,6 +31,7 @@ import android.view.View
 import android.view.View.OnFocusChangeListener
 import android.view.animation.Animation
 import android.view.animation.AnimationUtils
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.PopupMenu
 import android.widget.TextView
@@ -228,10 +229,30 @@ class TextField @JvmOverloads constructor(
         applyLabelStyle(collectInput.labelStyles.base)
     }
 
+    // Collect fields hold sensitive data, so the keyboard must not learn it, suggest it, or offer it
+    // to autofill services. Text fields (CARDHOLDER_NAME, INPUT_FIELD) are the ones that use the
+    // keyboard's dictionary, suggestions and autofill. Telling the keyboard not to learn is safe
+    // for every field because it doesn't change what the user sees.
+    private fun preventKeyboardRetention() {
+        val isTextClass =
+            (inputField.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
+        if (isTextClass) {
+            inputField.inputType = inputField.inputType or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            inputField.imeOptions =
+                inputField.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            if (isTextClass) {
+                inputField.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            }
+        }
+    }
+
     private fun buildTextField() {
         applyInputStyle(collectInput.inputStyles.base)
         inputField.hint = collectInput.placeholder
         inputField.inputType = fieldType.getType().keyboardType
+        preventKeyboardRetention()
         when (fieldType) {
             SkyflowElementType.EXPIRATION_DATE -> {
                 changeExpireDateValidations()
