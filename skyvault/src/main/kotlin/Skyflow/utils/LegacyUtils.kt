@@ -22,7 +22,6 @@ object LegacyUtils {
             logLevel: LogLevel
         ): JSONObject {
             val postPayload: MutableList<Any> = mutableListOf()
-            val insertTokenPayload: MutableList<Any> = mutableListOf()
             if (records == {}) {
                 throw SkyflowError(SkyflowErrorCode.RECORDS_KEY_NOT_FOUND, Utils.tag, logLevel)
             } else if (!records.has("records")) {
@@ -77,19 +76,15 @@ object LegacyUtils {
                             )
                         }
                     }
-                    postPayload.add(map)
+                    // Tokens come back on the insert itself; a follow-up GET would need extra permission.
                     if (options.tokens) {
-                        val temp2 = HashMap<String, Any>()
-                        temp2["method"] = "GET"
-                        temp2["tableName"] = jsonObj["table"] as String
-                        temp2["ID"] = "\$responses.$i.records.0.skyflow_id"
-                        temp2["tokenization"] = true
-                        insertTokenPayload.add(temp2)
+                        map["tokenization"] = true
                     }
+                    postPayload.add(map)
                     i++
                 }
                 val body = HashMap<String, Any>()
-                body["records"] = postPayload + insertTokenPayload
+                body["records"] = postPayload
                 return JSONObject(body as Map<*, *>)
             }
         }
